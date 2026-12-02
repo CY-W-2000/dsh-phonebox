@@ -38,30 +38,6 @@ const DEFAULTS = {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-// DeepSeek CNY prices per million tokens, [valley, peak] — the official table,
-// applied the way DeepSeek bills: cache hits at the input price, everything
-// else at the miss price, output at its own price.
-const PRICING = {
-  'deepseek-v4-pro': { hit: [0.15, 0.3], miss: [4.5, 9], out: [13.5, 27] },
-  'deepseek-flash': { hit: [0.02, 0.04], miss: [1, 2], out: [4, 8] },
-  'deepseek-v4-flash': { hit: [0.02, 0.04], miss: [1, 2], out: [4, 8] },
-}
-const DEFAULT_PRICE = PRICING['deepseek-flash']
-// Beijing peak windows: Monday–Friday (not a public holiday) 09:00–12:00 and
-// 14:00–18:00. Weekends and public holidays bill at the valley price.
-const PEAK_HOURS = [[9, 12], [14, 18]]
-const HOLIDAYS = new Set([
-  '2026-01-01', '2026-01-02', '2026-01-03',
-  '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19',
-  '2026-02-20', '2026-02-21', '2026-02-22', '2026-02-23',
-  '2026-04-04', '2026-04-05', '2026-04-06',
-  '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
-  '2026-06-19', '2026-06-20', '2026-06-21',
-  '2026-09-25', '2026-09-26', '2026-09-27',
-  '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05',
-  '2026-10-06', '2026-10-07',
-])
-
 function dayKey (ts) {
   const d = new Date(ts)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -72,24 +48,6 @@ function dayStart (ts) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 }
 
-function beijing (ts) {
-  const d = new Date(ts + 8 * 3600 * 1000)
-  return { day: d.toISOString().slice(0, 10), dow: d.getUTCDay(), hour: d.getUTCHours() }
-}
-
-function isPeak (ts) {
-  const bj = beijing(ts)
-  if (bj.dow === 0 || bj.dow === 6) return false
-  if (HOLIDAYS.has(bj.day)) return false
-  return PEAK_HOURS.some(([from, to]) => bj.hour >= from && bj.hour < to)
-}
-
-function priceFor (model) {
-  const m = String(model || '').toLowerCase()
-  for (const key of Object.keys(PRICING)) if (m.includes(key)) return PRICING[key]
-  return DEFAULT_PRICE
-}
-
 function partsOf (usage) {
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0)
   return {
@@ -97,13 +55,6 @@ function partsOf (usage) {
     cache: num(usage?.cacheReadTokens),
     output: num(usage?.outputTokens),
   }
-}
-
-function costOf (model, usage, ts) {
-  const p = priceFor(model)
-  const k = isPeak(ts) ? 1 : 0
-  const { input, cache, output } = partsOf(usage)
-  return (cache / 1e6) * p.hit[k] + (input / 1e6) * p.miss[k] + (output / 1e6) * p.out[k]
 }
 
 function money (n) {
@@ -116,6 +67,14 @@ function tokens (n) {
   if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M'
   if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k'
   return String(Math.round(n))
+}
+
+/** Last path segment of a session's working directory. */
+function workspaceName (path) {
+  if (typeof path !== 'string' || !path) return ''
+  const parts = path.replace(/[\\/]+$/, '').split(/[\\/]/)
+  const name = parts[parts.length - 1] || ''
+  return name.length > 28 ? name.slice(0, 27) + '…' : name
 }
 
 function loopback (address) {
@@ -139,7 +98,7 @@ function messageOf (error) {
 }
 
 function emptyToday (day) {
-  return { day, input: 0, cache: 0, output: 0, tokens: 0, cost: 0 }
+  return { day, input: 0, cache: 0, output: 0, tokens: 0 }
 }
 
 export function apply (ctx, config = {}) {
@@ -182,13 +141,27 @@ export function apply (ctx, config = {}) {
   const refreshMs = Math.max(60, Number(settings.refreshSec) || 300) * 1000
   const shownCount = Math.max(4, Number(settings.sessionsShown) || 16)
 
-  /** @type {{version:number, token:string, cache:Record<string, any>}} */
-  const state = { version: 1, token: '', cache: {} }
+  /** @type {{version:number, token:string, cache:Record<string, any>, firstSeenAt:number|null, ledger:null|{day:string, opening:number, last:number, spent:number, startedAt:number, source:'day'|'install'}}} */
+  const state = { version: 1, token: '', cache: {}, firstSeenAt: null, ledger: null }
   try {
     const parsed = JSON.parse(readFileSync(statePath, 'utf8'))
     if (parsed && typeof parsed === 'object') {
       if (typeof parsed.token === 'string' && parsed.token.length >= 32) state.token = parsed.token
       if (parsed.cache && typeof parsed.cache === 'object') state.cache = parsed.cache
+      if (Number.isFinite(Number(parsed.firstSeenAt))) state.firstSeenAt = Number(parsed.firstSeenAt)
+      const ledger = parsed.ledger
+      if (ledger && typeof ledger === 'object' && typeof ledger.day === 'string' &&
+        Number.isFinite(Number(ledger.opening)) && Number.isFinite(Number(ledger.last)) &&
+        Number.isFinite(Number(ledger.spent)) && Number.isFinite(Number(ledger.startedAt))) {
+        state.ledger = {
+          day: ledger.day,
+          opening: Number(ledger.opening),
+          last: Number(ledger.last),
+          spent: Number(ledger.spent),
+          startedAt: Number(ledger.startedAt),
+          source: ledger.source === 'install' ? 'install' : 'day',
+        }
+      }
     }
   } catch { /* first run */ }
   if (!state.token) state.token = randomBytes(24).toString('hex')
@@ -221,6 +194,47 @@ export function apply (ctx, config = {}) {
   let balance = { amount: null, currency: 'CNY', recharge: null, bonus: null, at: 0, error: null }
   let scanBusy = false
 
+  // ── daily balance ledger ───────────────────────────────────────────────
+  // Today's spend is the sum of the drops observed in the account balance
+  // since the day started, the way dsh-whale-widget keeps its books: a top-up
+  // (a rise) is not negative spend and does not reduce the day's total.
+  function ledgerForToday () {
+    return state.ledger && state.ledger.day === nowDay() ? state.ledger : null
+  }
+
+  function startLedger (amount, at) {
+    const first = state.firstSeenAt === null
+    if (first) state.firstSeenAt = at
+    state.ledger = {
+      day: nowDay(),
+      opening: amount,
+      last: amount,
+      spent: 0,
+      startedAt: at,
+      source: first ? 'install' : 'day',
+    }
+    saveState()
+  }
+
+  function observeBalance (amount, at) {
+    if (!Number.isFinite(amount)) return
+    const ledger = ledgerForToday()
+    if (!ledger) {
+      startLedger(amount, at)
+      return
+    }
+    const drop = ledger.last - amount
+    if (drop > 0) ledger.spent = Number((ledger.spent + drop).toFixed(6))
+    ledger.last = amount
+    saveState()
+  }
+
+  function todaySpend () {
+    const ledger = ledgerForToday()
+    if (!ledger) return null
+    return Number(ledger.spent.toFixed(6))
+  }
+
   function shortId (id) {
     return String(id).replace(/^session-/, '').slice(0, 8)
   }
@@ -237,11 +251,11 @@ export function apply (ctx, config = {}) {
       id,
       title: typeof cached?.title === 'string' ? cached.title : '',
       model: typeof cached?.model === 'string' ? cached.model : '',
+      cwd: typeof cached?.cwd === 'string' ? cached.cwd : '',
       status: 'idle',
       live: false,
       lastAt: Number(cached?.lastAt) || 0,
       total: Number(cached?.total) || 0,
-      cost: Number(cached?.cost) || 0,
       readKey: '',
       today: emptyToday(nowDay()),
     }
@@ -260,19 +274,17 @@ export function apply (ctx, config = {}) {
     state.cache[record.id] = {
       title: record.title,
       model: record.model,
+      cwd: record.cwd,
       total: record.total,
-      cost: record.cost,
       lastAt: record.lastAt,
     }
   }
 
   function addUsage (record, usage, ts, model) {
     const parts = partsOf(usage)
-    const cost = costOf(model, usage, ts)
     const total = parts.input + parts.cache + parts.output
     record.model = model || record.model
     record.total += total
-    record.cost += cost
     const key = nowDay()
     if (ts >= dayStart(Date.now()) && ts < dayStart(Date.now()) + DAY_MS) {
       if (record.today.day !== key) record.today = emptyToday(key)
@@ -280,7 +292,6 @@ export function apply (ctx, config = {}) {
       record.today.cache += parts.cache
       record.today.output += parts.output
       record.today.tokens += total
-      record.today.cost += cost
     }
     remember(record)
     saveState()
@@ -384,11 +395,11 @@ export function apply (ctx, config = {}) {
     if (!events) return false
     const today = emptyToday(nowDay())
     let total = 0
-    let cost = 0
     let model = record.model
     let lastAt = record.lastAt
     let status = record.status
     let title = record.title
+    let cwd = record.cwd
     for (const event of events) {
       if (!event) continue
       const time = Number(event.time) || 0
@@ -398,16 +409,13 @@ export function apply (ctx, config = {}) {
         const eventModel = event.data?.message?.source?.model || model
         if (eventModel) model = eventModel
         const parts = partsOf(event.data.usage)
-        const usageCost = costOf(eventModel, event.data.usage, time)
         const usageTokens = parts.input + parts.cache + parts.output
         total += usageTokens
-        cost += usageCost
         if (withinToday(time)) {
           today.input += parts.input
           today.cache += parts.cache
           today.output += parts.output
           today.tokens += usageTokens
-          today.cost += usageCost
         }
       } else if (type === 'turn/start') {
         status = 'working'
@@ -419,10 +427,10 @@ export function apply (ctx, config = {}) {
       }
     }
     record.total = total
-    record.cost = cost
     record.model = model
     record.lastAt = lastAt
     record.title = title
+    record.cwd = cwd
     record.today = today
     if (!record.live) record.status = status
     remember(record)
@@ -468,6 +476,16 @@ export function apply (ctx, config = {}) {
       }
       const live = (() => { try { return ctx.sessions?.list?.() ?? [] } catch { return [] } })()
       const liveIds = new Set(live.map((s) => s?.id).filter(Boolean))
+      const cwds = new Map()
+      for (const record of records) {
+        const header = record?.header
+        if (header?.id && typeof header.cwd === 'string' && header.cwd) cwds.set(header.id, header.cwd)
+      }
+      for (const session of live) {
+        if (session?.id && typeof session?.header?.cwd === 'string' && session.header.cwd) {
+          cwds.set(session.id, session.header.cwd)
+        }
+      }
       const now = Date.now()
       const since = now - Math.max(1, Number(settings.historyDays) || 3) * DAY_MS
       const ids = [...liveIds]
@@ -482,6 +500,8 @@ export function apply (ctx, config = {}) {
       for (const id of keep) {
         const record = ensure(id)
         record.live = liveIds.has(id)
+        const cwd = cwds.get(id)
+        if (cwd) record.cwd = cwd
         const info = files.get(id)
         if (info && info.mtime > record.lastAt) record.lastAt = info.mtime
         if (record.live) {
@@ -602,8 +622,12 @@ export function apply (ctx, config = {}) {
           error = error ? `${error}; ${messageOf(err)}` : messageOf(err)
         }
       }
-      if (next) balance = next
-      else balance = { ...balance, error }
+      if (next) {
+        balance = next
+        observeBalance(next.amount, next.at || Date.now())
+      } else {
+        balance = { ...balance, error }
+      }
     } finally {
       balanceBusy = false
     }
@@ -657,7 +681,6 @@ export function apply (ctx, config = {}) {
       totals.cache += record.today.cache
       totals.output += record.today.output
       totals.tokens += record.today.tokens
-      totals.cost += record.today.cost
     }
     return totals
   }
@@ -669,11 +692,12 @@ export function apply (ctx, config = {}) {
   async function pushNow (force = false) {
     if (!settings.pushEnabled) return
     const today = todayTotals()
+    const spent = todaySpend()
     const shown = topSessions()
     const working = workingCount()
     const hash = createHash('sha1').update(JSON.stringify({
       working,
-      cost: Math.round(today.cost * 1000),
+      spent: Number.isFinite(spent) ? Math.round(spent * 1000) : null,
       balance: balance.amount,
       ids: shown.map((r) => `${r.id}:${r.status}:${Math.round(r.total)}`),
     })).digest('hex')
@@ -683,7 +707,7 @@ export function apply (ctx, config = {}) {
     await post(`/api/push/${encodeURIComponent(settings.pushKey)}`, {
       title: 'DeepSeek Harness',
       value: working > 0 ? `运行中 ${working}` : '空闲',
-      sub: `余额 ${money(balance.amount)} · 今日 ${money(today.cost)}`,
+      sub: `余额 ${money(balance.amount)} · 今日 ${money(spent)}`,
       items: shown.map((record) => ({
         label: record.title || shortId(record.id),
         value: `${statusText(record)} · ${tokens(record.total)} tok`,
@@ -693,7 +717,7 @@ export function apply (ctx, config = {}) {
     })
     await post(`/api/push/${encodeURIComponent(settings.quotaKey)}`, {
       title: '今日用量',
-      value: money(today.cost),
+      value: money(spent),
       sub: `余额 ${money(balance.amount)} · ${tokens(today.tokens)} tok`,
       level: 'ok',
     })
@@ -706,6 +730,8 @@ export function apply (ctx, config = {}) {
   // ── HTTP surface ───────────────────────────────────────────────────────
   function snapshot () {
     const today = todayTotals()
+    const ledger = ledgerForToday()
+    const spent = todaySpend()
     const list = topSessions()
     return {
       ok: true,
@@ -714,13 +740,15 @@ export function apply (ctx, config = {}) {
       balance: { ...balance },
       today: {
         day: today.day,
-        cost: Number(today.cost.toFixed(6)),
+        spent,
+        spendStartedAt: ledger ? ledger.startedAt : null,
+        spendSource: ledger ? ledger.source : null,
+        spendOpening: ledger ? ledger.opening : null,
         input: today.input,
         cache: today.cache,
         output: today.output,
         tokens: today.tokens,
-        sessions: [...sessions.values()].filter((r) => r.today.day === today.day && (r.today.tokens > 0 || r.today.cost > 0)).length,
-        peak: isPeak(Date.now()),
+        sessions: [...sessions.values()].filter((r) => r.today.day === today.day && r.today.tokens > 0).length,
       },
       counts: { working: workingCount(), live: [...sessions.values()].filter((r) => r.live).length, shown: list.length },
       push: { enabled: settings.pushEnabled, error: pushError, at: lastPushAt },
@@ -729,13 +757,12 @@ export function apply (ctx, config = {}) {
         short: shortId(record.id),
         title: record.title || shortId(record.id),
         model: record.model,
+        workspace: workspaceName(record.cwd),
         status: record.status,
         live: record.live,
         lastAt: record.lastAt,
         tokens: record.total,
-        cost: Number(record.cost.toFixed(6)),
         todayTokens: record.today.tokens,
-        todayCost: Number(record.today.cost.toFixed(6)),
       })),
     }
   }

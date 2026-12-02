@@ -1,6 +1,6 @@
-{
+﻿{
   "name": "dsh-phonebox",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Read-only DeepSeek Harness dashboard for PhoneBox: session status, token usage and account balance on a tablet.",
   "license": "MIT",

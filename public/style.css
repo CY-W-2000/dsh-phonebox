@@ -127,6 +127,7 @@ h1 {
 
 .stateWord,
 .ro { display: none; }
+.plugin { display: none; }
 
 .dot {
   width: 1.1vh;
@@ -236,11 +237,37 @@ h1 {
   min-width: 0;
 }
 .row .title {
+  display: flex;
+  align-items: baseline;
+  gap: .6vw;
+  min-width: 0;
   font-size: 2vh;
   font-weight: 600;
-  white-space: nowrap;
+}
+.row .title .name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row .title .ws {
+  flex: 0 0 auto;
+  max-width: 38%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.45vh;
+  font-weight: 400;
+  color: var(--muted);
+}
+/* A running session glows dark orange, slowly and faintly. */
+@keyframes rowRunning {
+  0%, 100% { background-color: rgba(124, 45, 18, .12); }
+  50% { background-color: rgba(180, 83, 9, .22); }
+}
+.row.running {
+  animation: rowRunning 2.8s ease-in-out infinite;
+  border-color: rgba(245, 158, 11, .12);
 }
 .row .meta {
   margin-top: .4vh;
@@ -331,6 +358,7 @@ html.compact .clock {
 html.compact .clock .dot { width: 6px; height: 6px; }
 html.compact .stateWord { display: inline; }
 html.compact .ro { display: inline; color: #7d8b9a; }
+html.compact .plugin { display: inline; color: #7d8b9a; }
 html.compact .cards {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
@@ -386,7 +414,14 @@ html.compact .ring {
   border-width: 1.5px;
 }
 html.compact .ring.working { box-shadow: none; }
-html.compact .row .title { font-size: 12.5px; }
+html.compact .row .title {
+  gap: 4px;
+  font-size: 12.5px;
+}
+html.compact .row .title .ws {
+  max-width: 46%;
+  font-size: 9px;
+}
 html.compact .row .meta {
   font-size: 10.5px;
   margin-top: 0;
@@ -399,6 +434,15 @@ html.compact footer { display: none; }
 @media (max-height: 259px) {
   html.compact .row .meta,
   html.compact .row .when { display: none; }
+}
+
+/* Narrow widget: the plugin name in the status pill goes first, the read-only
+   note after it. */
+@media (max-width: 500px) {
+  html.compact .plugin { display: none; }
+}
+@media (max-width: 380px) {
+  html.compact .ro { display: none; }
 }
 
 /* Very narrow widgets: one line per session row. */

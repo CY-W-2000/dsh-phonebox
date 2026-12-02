@@ -12,11 +12,14 @@ small widget, and as native PhoneBox cards.
 ## What you get
 
 - **Balance** from the DSH account (falls back to a `DEEPSEEK_API_KEY` credential).
-- **Today's spend estimate** with input / cache-hit / output tokens, priced with
-  DeepSeek's published CNY table (peak and valley windows, weekends and public
-  holidays included).
-- **Sessions**: title, model, working / idle / ended, token totals and last
-  activity; the running one comes first.
+- **Today's spend from the balance ledger**: the plugin records the account
+  balance at the start of the day and adds every drop it observes — the way
+  `dsh-whale-widget` books costs — so the number follows the account instead of
+  a token price table. On the first day the ledger starts at the first balance
+  sample (install or first run after an upgrade) and the card says so.
+- **Sessions**: title, workspace, model, working / idle / ended, token totals
+  and last activity; the running one comes first, with its card glowing a faint
+  dark orange.
 - **Two layouts that follow the widget size** — a full page and a compact one
   that adapts from two cells high upwards.
 
@@ -123,7 +126,7 @@ to the height:
 | Height | Shows |
 |---|---|
 | ≤149 px (2 cells) | four cards in one row, no second line, no sessions |
-| 150–259 px (3 cells) | 2×2 cards with the small second line (recharge, price window, token split) |
+| 150–259 px (3 cells) | 2×2 cards with the small second line (recharge, spend window, token split) |
 | from ~220 px (4 cells) | the session list, with as many rows as fit — up to `sessionsShown` |
 
 `?compact=1` / `?compact=0` in the widget URL forces one layout. The full layout
@@ -141,8 +144,8 @@ for the optional turn-end toasts.
 
 ## Privacy
 
-- Only metadata leaves the host: session titles, model names, token counters,
-  timestamps and the account balance.
+- Only metadata leaves the host: session titles, workspace folder names, model
+  names, token counters, timestamps and the account balance.
 - Prompts, replies, tool arguments and tool output are never read, stored or
   sent.
 - Static page files are public on the configured port; `/api/state` and
@@ -155,8 +158,12 @@ for the optional turn-end toasts.
 
 ## Limitations
 
-- **Spend is an estimate**, not a bill: it prices token counters with the public
-  CNY table and does not see other usage of the same DeepSeek account.
+- **Spend follows the account balance**, not individual sessions: it counts every
+  drop the account shows, including usage outside DSH, and a top-up never counts
+  as negative spend. On the first day the ledger starts at the first balance
+  sample (install or first run after an upgrade), so usage before that is not
+  included; the card shows the start time. Without a readable balance the card
+  stays `—`.
 - **Read-only**: the tablet cannot approve tool calls, answer questions or send
   prompts.
 - The session token totals come from the host's own counters; sessions whose
@@ -176,6 +183,7 @@ for the optional turn-end toasts.
 | Page opens but the widget stays empty | The URL needs the page token when the tablet is not loopback-mapped; re-run `make-page.mjs` |
 | White sheet inside the widget | The page was loaded before the current CSS; reload the widget (switch pages or reopen PhoneBox) |
 | Balance shows `—` | Sign in to the DeepSeek account in DSH, or store a `DEEPSEEK_API_KEY` credential |
+| Spend stays `¥0.00` | The balance has not dropped yet; on the first day the ledger starts at the first sample — usage before it is not counted |
 | No sessions | The host has no `sessionQuery`, or all logs are older than `DSH_PHONEBOX_DAYS` |
 | Push cards stay empty | PhoneBox agent not running, or `DSH_PHONEBOX_PUSH=0`; check `dsh-phonebox: PhoneBox push failed` in the DSH log |
 

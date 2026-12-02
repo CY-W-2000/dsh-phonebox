@@ -6,12 +6,15 @@ DeepSeek Harness status on a tablet, without touching the work on the computer.
 
 - **Account balance** from the DSH account (`deepseekAccount.getBalance`), with a
   `DEEPSEEK_API_KEY` fallback that calls the official balance endpoint.
-- **Today's usage**: token counters from the session event stream, priced with
-  DeepSeek's published CNY table (peak/valley windows, weekends, public
-  holidays), split into input, cache hits and output.
-- **Sessions** seen in the last days: working / idle / ended, model, token
-  totals and last activity; the running session comes first and the list
-  refreshes every five seconds.
+- **Today's spend from the balance ledger**: the balance is read when the day
+  starts and every observed drop is added up (the way `dsh-whale-widget` books
+  costs); a top-up is not negative spend. On the first day the ledger starts at
+  the first balance sample, and the card shows that start time.
+- **Today's tokens** from the session event counters (input / cache hit /
+  output), for reference only — the spend no longer uses a price table.
+- **Sessions** seen in the last days: title, workspace, model, working / idle /
+  ended, token totals and last activity; the running session comes first, with
+  its card glowing a faint dark orange, refreshed every five seconds.
 - **PhoneBox push**: the same summary goes to the `dsh` and `dsh-quota` pushed
   values, so native cards and notifications work without the page.
 
@@ -37,11 +40,12 @@ taller fill the rest with session rows (up to `sessionsShown`). `?compact=1` and
 
 ## Privacy and limits
 
-- Only metadata is read: session titles, model names, token counters, times and
-  the balance. Prompts, replies and tool arguments are never read, stored or
-  sent.
+- Only metadata is read: session titles, workspace folder names, model names,
+  token counters, times and the balance. Prompts, replies and tool arguments are
+  never read, stored or sent.
 - The page is read-only: no approvals, prompts or messages from the tablet.
-- Spend is an estimate, not a bill; custom models are priced like Flash.
+- Spend follows the whole account balance (including usage outside DSH) and
+  cannot be split per session; without a readable balance the card stays `—`.
 - Static page files are public on the configured port; `/api/state` needs the
   page token for non-loopback requests.
 - Inside a PhoneBox widget the WebView paints the iframe canvas, so the page

@@ -58,6 +58,18 @@ function modelName (model) {
   return m.replace(/^deepseek-/, '').replace(/^v4-/, '')
 }
 
+function timeOf (ts) {
+  if (!Number.isFinite(ts) || ts <= 0) return ''
+  return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+}
+
+function workspaceName (path) {
+  if (typeof path !== 'string' || !path) return ''
+  const parts = path.replace(/[\\/]+$/, '').split(/[\\/]/)
+  const name = parts[parts.length - 1] || ''
+  return name.length > 28 ? name.slice(0, 27) + '…' : name
+}
+
 function statusLabel (record) {
   if (record.status === 'working') return '运行中'
   return record.live ? '空闲' : '已结束'
@@ -83,8 +95,16 @@ function render (state) {
     el.balanceSub.textContent = balance.error || '读取不到余额'
   }
 
-  el.cost.textContent = money(today.cost)
-  el.costSub.textContent = (today.peak ? '峰时价' : '谷时价') + ' · 按 token 估算'
+  const spent = Number.isFinite(today.spent) ? today.spent : null
+  el.cost.textContent = money(spent ?? NaN)
+  const started = timeOf(today.spendStartedAt)
+  if (spent !== null && started) {
+    el.costSub.textContent = today.spendSource === 'install'
+      ? `余额差 · 首日自 ${started} 起`
+      : `余额差 · 自 ${started} 起`
+  } else {
+    el.costSub.textContent = spent !== null ? '余额差' : '等待余额'
+  }
 
   el.tokens.textContent = tok(today.tokens)
   el.tokensSub.textContent = `入 ${tok(today.input)} · 命中 ${tok(today.cache)} · 出 ${tok(today.output)}`
@@ -97,7 +117,7 @@ function render (state) {
   const list = Array.isArray(state.sessions) ? state.sessions : []
   for (const record of list) {
     const row = document.createElement('div')
-    row.className = 'row'
+    row.className = 'row' + (record.status === 'working' ? ' running' : '')
 
     const ring = document.createElement('span')
     ring.className = 'ring ' + (record.status === 'working' ? 'working' : record.live ? 'idle' : 'ended')
@@ -106,12 +126,21 @@ function render (state) {
     line.className = 'line'
     const title = document.createElement('div')
     title.className = 'title'
-    title.textContent = record.title || record.short || '未命名会话'
+    const name = document.createElement('span')
+    name.className = 'name'
+    name.textContent = record.title || record.short || '未命名会话'
+    title.append(name)
+    const workspace = record.workspace || workspaceName(record.cwd)
+    if (workspace) {
+      const ws = document.createElement('span')
+      ws.className = 'ws'
+      ws.textContent = workspace
+      title.append(ws)
+    }
     const meta = document.createElement('div')
     meta.className = 'meta'
     const bits = [statusLabel(record)]
     if (record.model) bits.push(modelName(record.model))
-    if (record.todayCost > 0) bits.push('今日 ' + money(record.todayCost))
     meta.textContent = bits.join(' · ')
     line.append(title, meta)
 

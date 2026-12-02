@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "PhoneBox 面板",
-    "description": "在平板上提供只读的 DeepSeek Harness 面板（会话状态、token 用量与账户余额），并把同一份摘要推送到 PhoneBox 代理。",
+    "description": "在平板上提供只读的 DeepSeek Harness 面板（余额与按余额差计算的今日花费、token 用量、会话状态与工作区），并把同一份摘要推送到 PhoneBox 代理。",
     "detail": "docs/DETAIL.md"
   }
 }
