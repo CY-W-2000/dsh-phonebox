@@ -2,7 +2,7 @@
 
 [中文文档](README.zh-CN.md) · English
 
-A read-only DeepSeek Harness dashboard for a tablet running
+A DeepSeek Harness dashboard for a tablet running
 [PhoneBox](https://github.com/ersinkoc/phonebox): account balance, today's spend
 and token usage, and the sessions the Harness knows about — on the wall, in a
 small widget, and as native PhoneBox cards.
@@ -18,14 +18,16 @@ small widget, and as native PhoneBox cards.
   a token price table. On the first day the ledger starts at the first balance
   sample (install or first run after an upgrade) and the card says so.
 - **Sessions**: title, workspace, model, working / idle / ended, token totals
-  and last activity; the running one comes first, with its card glowing a faint
-  dark orange.
-- **Finished sessions you have not looked at** pulse dark green until you tap
-  their row (or that session starts running again).
+  and last activity; the running one comes first, its status ring lit steadily,
+  with the card glowing a faint dark orange.
+- **Finished sessions you have not looked at** pulse dark green for up to ten
+  minutes; tapping the row, replying to that session, or it running again clears
+  the mark.
 - **The spend card** shows the running session's share of the balance drops it
   saw next to the big number, as a small `本次会话 +¥1.00`.
-- **Questions and approvals** the Harness is waiting on are mirrored as a
-  read-only popup on the page; answer on the computer and it disappears.
+- **Questions and approvals** the Harness is waiting on are mirrored as a popup:
+  single-question, single-choice prompts can be answered right on the page;
+  everything else is answered on the computer and the popup closes itself.
 - **Two layouts that follow the widget size** — a full page and a compact one
   that adapts from two cells high upwards.
 
@@ -38,8 +40,8 @@ small widget, and as native PhoneBox cards.
 - **PhoneBox push**: the same summary goes to `POST /api/push/dsh` (session
   list) and `POST /api/push/dsh-quota` (today's spend), so a `Pushed value`
   widget works without the page; optional toasts when a turn ends.
-- **Read-only**: no approvals, prompts, replies or tool arguments ever leave the
-  host.
+- **Metadata only**: prompts, replies and tool arguments never leave the host;
+  answering a mirrored prompt sends back just the chosen option label.
 
 ## Requirements
 
@@ -115,6 +117,7 @@ the profile patch:
 | `DSH_PHONEBOX_PUSH_KEY` | `dsh` | session card key |
 | `DSH_PHONEBOX_QUOTA_KEY` | `dsh-quota` | spend card key |
 | `DSH_PHONEBOX_NOTIFY` | `false` | toast on every finished turn |
+| `DSH_PHONEBOX_ANSWERS` | `true` | allow answering single-choice prompts from the page |
 | `DSH_PHONEBOX_SESSIONS` | `16` | sessions kept on the page and in the card |
 | `DSH_PHONEBOX_DAYS` | `7` | how far back sessions are read |
 | `DSH_PHONEBOX_INTERVAL` | `20` | push cadence, seconds |
@@ -172,9 +175,9 @@ for the optional turn-end toasts.
   install/upgrade on the first day, and at the first sample after midnight while
   the Harness runs — so usage before that sample is not included; the card shows
   the start time. Without a readable balance the card stays `—`.
-- **Read-only**: the tablet cannot approve tool calls, answer questions or send
-  prompts; a mirrored question or approval dismisses itself when it is answered
-  on the computer.
+- **Answering is deliberately narrow**: single-question, single-choice
+  questions and yes/no approvals can be answered from the page; multi-select or
+  multi-question prompts and everything else stay on the computer.
 - The session token totals come from the host's own counters; sessions whose
   logs are unavailable show `0 tok`.
 - Inside a PhoneBox widget the page cannot be truly transparent: Android WebView
@@ -209,6 +212,7 @@ Page endpoints:
 |---|---|
 | `GET /api/state` | the snapshot the page renders: `balance`, `today` (incl. `spent`, `sessionSpend`), `sessions` (incl. `workspace`, `unseen`) and `prompts` |
 | `POST /api/seen/<sessionId>` | clears a session's unseen mark (the page does it when you tap a green row) |
+| `POST /api/answer/<promptId>?option=<n>` | answers a mirrored prompt from the page (option index) |
 | `POST /api/refresh` | rescan sessions and balance, push to PhoneBox |
 | `POST /api/prompt/test` | loopback only: shows a demo question popup for two minutes (for testing the mirror) |
 

@@ -19,8 +19,9 @@ DeepSeek Harness status on a tablet, without touching the work on the computer.
   faint dark-orange pulse, a finished-but-unviewed one pulses dark green until
   tapped, refreshed every five seconds.
 - **Prompt mirror**: when the Harness waits for a question answer or an
-  approval, the page shows the same options read-only; it disappears once the
-  question is answered on the computer. The page cannot answer it.
+  approval, the page shows the same options; a single-question, single-choice
+  prompt can be answered right there, and whichever side answers first wins.
+  Multi-select and multi-question prompts stay on the computer.
 - **PhoneBox push**: the same summary goes to the `dsh` and `dsh-quota` pushed
   values, so native cards and notifications work without the page.
 
@@ -49,8 +50,8 @@ taller fill the rest with session rows (up to `sessionsShown`). `?compact=1` and
 - Only metadata is read: session titles, workspace folder names, model names,
   token counters, times and the balance. Prompts, replies and tool arguments are
   never read, stored or sent.
-- The page is read-only: no approvals, prompts or messages from the tablet; a
-  mirrored prompt closes only when it is answered on the computer.
+- The page is not fully read-only: single-choice questions and approvals can be
+  answered from it; everything else stays on the computer.
 - Spend follows the whole account balance (including usage outside DSH) and
   cannot be split per session; without a readable balance the card stays `—`.
 - Static page files are public on the configured port; `/api/state` needs the

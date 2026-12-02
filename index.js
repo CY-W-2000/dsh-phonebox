@@ -30,6 +30,7 @@ const DEFAULTS = {
   pushKey: 'dsh',
   quotaKey: 'dsh-quota',
   notifyTurns: false,
+  allowAnswers: true,
   sessionsShown: 16,
   historyDays: 7,
   intervalSec: 20,
@@ -124,6 +125,7 @@ export function apply (ctx, config = {}) {
     pushKey: ['DSH_PHONEBOX_PUSH_KEY', String],
     quotaKey: ['DSH_PHONEBOX_QUOTA_KEY', String],
     notifyTurns: ['DSH_PHONEBOX_NOTIFY', bool],
+    allowAnswers: ['DSH_PHONEBOX_ANSWERS', bool],
     sessionsShown: ['DSH_PHONEBOX_SESSIONS', Number],
     historyDays: ['DSH_PHONEBOX_DAYS', Number],
     intervalSec: ['DSH_PHONEBOX_INTERVAL', Number],
@@ -186,6 +188,7 @@ export function apply (ctx, config = {}) {
   // ── collected model ────────────────────────────────────────────────────
   const sessions = new Map()
   const prompts = new Map()
+  const pendingCalls = new Map()
   let promptSeq = 0
   const files = new Map()
   const statuses = new Map()
@@ -274,6 +277,7 @@ export function apply (ctx, config = {}) {
       status: 'idle',
       live: false,
       unseen: false,
+      unseenAt: 0,
       lastAt: Number(cached?.lastAt) || 0,
       total: Number(cached?.total) || 0,
       readKey: '',
@@ -347,15 +351,25 @@ export function apply (ctx, config = {}) {
     if (type === 'turn/start') {
       record.status = 'working'
       record.unseen = false
+      record.unseenAt = 0
       return
     }
     if (type === 'turn/end') {
       const wasWorking = record.status === 'working'
       record.status = 'idle'
-      if (wasWorking) record.unseen = true
+      if (wasWorking) {
+        record.unseen = true
+        record.unseenAt = time
+      }
       if (settings.notifyTurns && event.data?.reason?.kind === 'completed') {
         void notify(`会话结束：${record.title || shortId(id)}`, 'ok')
       }
+      return
+    }
+    if (type === 'user/message') {
+      // Replying to the session on the computer counts as looking at it.
+      record.unseen = false
+      record.unseenAt = 0
       return
     }
     if (type === 'session/title' || type === 'title') {
@@ -364,10 +378,20 @@ export function apply (ctx, config = {}) {
       saveState()
       return
     }
+    if (type === 'tool/call') {
+      const callId = event.data?.callId
+      if (callId) {
+        const map = pendingCalls.get(id) || new Map()
+        map.set(callId, { name: String(event.data?.name || ''), at: time })
+        pendingCalls.set(id, map)
+      }
+      return
+    }
     if (type === 'tool/result') {
       // The mirrored prompt for this tool call is answered (or cancelled).
       const callId = event.data?.message?.source?.callId
       if (callId) {
+        pendingCalls.get(id)?.delete(callId)
         for (const [promptId, prompt] of prompts) {
           if (prompt.callId === callId) prompts.delete(promptId)
         }
@@ -712,6 +736,27 @@ export function apply (ctx, config = {}) {
     return sessions.get(sessionId)?.title || shortId(sessionId)
   }
 
+  /** Newest pending tool call whose name matches, preferring question tools. */
+  function pendingToolCall (sessionId, matches) {
+    if (!sessionId) return ''
+    const map = pendingCalls.get(sessionId)
+    if (!map) return ''
+    let best = ''
+    let bestAt = 0
+    for (const [callId, info] of map) {
+      if (info.at > bestAt && matches(info.name)) {
+        best = callId
+        bestAt = info.at
+      }
+    }
+    return best
+  }
+
+  function pendingQuestionCall (sessionId) {
+    return pendingToolCall(sessionId, (name) => /question|ask/i.test(name)) ||
+      pendingToolCall(sessionId, () => true)
+  }
+
   function addPrompt (data) {
     const key = `${data.kind}:${data.sessionId || ''}:${data.callId || data.text}`
     for (const [id, existing] of prompts) {
@@ -733,6 +778,8 @@ export function apply (ctx, config = {}) {
     const item = request?.questions?.[0]
     if (!item) return null
     const sessionId = request?.agent?.id
+    // `wait.callId` is not always present; the pending tool call carries it.
+    const callId = request?.wait?.callId || pendingQuestionCall(sessionId)
     const options = (item.options || []).map((option) => ({
       label: String(option?.label || '').slice(0, 80),
       description: option?.description ? String(option.description).slice(0, 160) : '',
@@ -740,13 +787,16 @@ export function apply (ctx, config = {}) {
     return {
       kind: 'question',
       sessionId,
-      callId: request?.wait?.callId || '',
+      callId,
+      questionId: item.id,
+      multiSelect: item.multiSelect === true,
+      answerable: request.questions.length === 1 &&
+        item.multiSelect !== true && options.length > 0,
       session: sessionLabel(sessionId),
       header: item.header ? String(item.header).slice(0, 60) : '需要你选择',
       text: String(item.question || '').slice(0, 400),
       detail: item.detail ? String(item.detail).slice(0, 400) : '',
       options,
-      multiSelect: item.multiSelect === true,
     }
   }
 
@@ -761,6 +811,7 @@ export function apply (ctx, config = {}) {
       kind: 'approval',
       sessionId,
       callId: request?.callId || '',
+      answerable: true,
       session: sessionLabel(sessionId),
       header: '需要授权',
       text,
@@ -874,7 +925,15 @@ export function apply (ctx, config = {}) {
         model: record.model,
         workspace: workspaceName(record.cwd),
         status: record.status,
-        unseen: record.unseen === true,
+        unseen: (() => {
+          if (record.unseen !== true) return false
+          const fresh = record.unseenAt > 0 && Date.now() - record.unseenAt < 10 * 60_000
+          if (!fresh) {
+            record.unseen = false
+            record.unseenAt = 0
+          }
+          return fresh
+        })(),
         live: record.live,
         lastAt: record.lastAt,
         tokens: record.total,
@@ -947,9 +1006,67 @@ export function apply (ctx, config = {}) {
         const record = sessions.get(id)
         if (record) {
           record.unseen = false
+          record.unseenAt = 0
           saveState()
         }
         json(res, 200, { ok: true, seen: id })
+        return
+      }
+      if (url.pathname.startsWith('/api/answer/')) {
+        if (req.method !== 'POST') {
+          json(res, 405, { ok: false, error: 'method not allowed' })
+          return
+        }
+        if (!settings.allowAnswers) {
+          json(res, 403, { ok: false, error: 'answers are disabled on the phone' })
+          return
+        }
+        const id = decodeURIComponent(url.pathname.slice('/api/answer/'.length))
+        const prompt = prompts.get(id)
+        if (!prompt) {
+          json(res, 404, { ok: false, error: 'prompt is gone' })
+          return
+        }
+        if (!prompt.answerable || !prompt.callId || !prompt.sessionId || !prompt.questionId) {
+          json(res, 409, { ok: false, error: 'please answer this one on the computer' })
+          return
+        }
+        const index = Number(url.searchParams.get('option'))
+        const option = Array.isArray(prompt.options) ? prompt.options[index] : null
+        if (!option) {
+          json(res, 400, { ok: false, error: 'unknown option' })
+          return
+        }
+        // The waiting answerer (legacy question mode) exposes a resolver for
+        // the phone; use it first, the service below is for timed questions.
+        if (typeof prompt.resolve === 'function') {
+          const answer = prompt.kind === 'approval'
+            ? (index === 0 ? 'allowed-once' : 'rejected')
+            : { answers: [{ id: prompt.questionId, selected: [option.label] }] }
+          prompt.resolve(answer)
+          json(res, 200, { ok: true, accepted: true })
+          return
+        }
+        const questions = service('userQuestions')
+        const agents = service('agents')
+        const agent = agents && typeof agents.get === 'function' ? agents.get(prompt.sessionId) : null
+        if (!questions || typeof questions.answer !== 'function' || !agent) {
+          json(res, 409, { ok: false, error: 'session is not live; answer on the computer' })
+          return
+        }
+        try {
+          const accepted = await questions.answer(agent, prompt.callId, {
+            answers: [{ id: prompt.questionId, selected: [option.label], custom: '' }],
+          })
+          if (accepted !== true) {
+            json(res, 409, { ok: false, error: 'the question was not accepted; answer on the computer' })
+            return
+          }
+          prompts.delete(id)
+          json(res, 200, { ok: true, accepted: true })
+        } catch (error) {
+          json(res, 409, { ok: false, error: messageOf(error) })
+        }
         return
       }
       if (url.pathname === '/api/prompt/test') {
@@ -1073,17 +1190,24 @@ export function apply (ctx, config = {}) {
     listen('agent/disposed', () => { void refreshSessions() })
 
     // Mirror questions and approvals while the Harness waits for the answer.
+    // Both sides may answer: race the phone resolver against the remaining
+    // answerer chain, so whichever answer arrives first closes the request.
     const mirror = (build) => async (request, next) => {
       const data = build(request)
       const id = data ? addPrompt(data) : null
-      // With a tool-call id the popup stays until that call returns; without
-      // one it lingers for a couple of polls after the answerer settles.
-      const keepUntilResult = Boolean(data?.callId)
       if (typeof next !== 'function') return undefined
+      const nextCall = Promise.resolve().then(() => next())
+      nextCall.catch(() => {})
+      const prompt = id ? prompts.get(id) : null
+      const phoneAnswer = new Promise((resolve) => {
+        if (prompt && data?.answerable) prompt.resolve = resolve
+      })
       try {
-        return await next()
+        if (!prompt || !data?.answerable) return await nextCall
+        return await Promise.race([phoneAnswer, nextCall])
       } finally {
-        if (id && !keepUntilResult) {
+        // Give a polling page one last chance to show the resolved state.
+        if (id) {
           const timer = setTimeout(() => prompts.delete(id), 6000)
           timer.unref?.()
         }

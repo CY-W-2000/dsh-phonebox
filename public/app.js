@@ -202,9 +202,13 @@ function renderPrompt (state) {
   el.promptText.textContent = prompt.text || ''
   el.promptDetail.textContent = prompt.detail || ''
   el.promptOptions.replaceChildren()
-  for (const option of prompt.options || []) {
-    const box = document.createElement('div')
+  for (const [index, option] of (prompt.options || []).entries()) {
+    const box = prompt.answerable ? document.createElement('button') : document.createElement('div')
     box.className = 'prompt-option'
+    if (prompt.answerable) {
+      box.type = 'button'
+      box.addEventListener('click', () => { void answerPrompt(prompt.id, index, box) })
+    }
     const label = document.createElement('div')
     label.className = 'l'
     label.textContent = option.label
@@ -217,7 +221,33 @@ function renderPrompt (state) {
     }
     el.promptOptions.append(box)
   }
+  const hint = el.prompt.querySelector('.prompt-hint')
+  if (hint) {
+    hint.textContent = prompt.answerable
+      ? '点按选项直接回答，也可以到电脑上回答'
+      : '请在电脑上回答，这里只同步显示'
+  }
   el.prompt.hidden = false
+}
+
+async function answerPrompt (promptId, index, button) {
+  button.disabled = true
+  try {
+    const query = new URLSearchParams()
+    if (token) query.set('k', token)
+    query.set('option', String(index))
+    const response = await fetch(`/api/answer/${encodeURIComponent(promptId)}?${query}`, { method: 'POST' })
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}))
+      throw new Error(body.error || 'HTTP ' + response.status)
+    }
+    el.prompt.hidden = true
+  } catch (error) {
+    button.disabled = false
+    if (el.promptDetail) {
+      el.promptDetail.textContent = '回答失败：' + (error && error.message ? error.message : error) + '，请在电脑上回答。'
+    }
+  }
 }
 
 async function markSeen (id, row) {
