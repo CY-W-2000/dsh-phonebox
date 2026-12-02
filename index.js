@@ -98,7 +98,7 @@ function messageOf (error) {
 }
 
 function emptyToday (day) {
-  return { day, input: 0, cache: 0, output: 0, tokens: 0 }
+  return { day, input: 0, cache: 0, output: 0, tokens: 0, spent: 0 }
 }
 
 export function apply (ctx, config = {}) {
@@ -185,6 +185,8 @@ export function apply (ctx, config = {}) {
 
   // ── collected model ────────────────────────────────────────────────────
   const sessions = new Map()
+  const prompts = new Map()
+  let promptSeq = 0
   const files = new Map()
   const statuses = new Map()
   let startedAt = Date.now()
@@ -224,7 +226,23 @@ export function apply (ctx, config = {}) {
       return
     }
     const drop = ledger.last - amount
-    if (drop > 0) ledger.spent = Number((ledger.spent + drop).toFixed(6))
+    if (drop > 0) {
+      ledger.spent = Number((ledger.spent + drop).toFixed(6))
+      // Attribute the drop to the sessions that were recently active: the
+      // agent may report "idle" while a tool runs, and a drop always belongs to
+      // whatever kept the account busy. Several sessions split it evenly.
+      const day = nowDay()
+      const liveAll = [...sessions.values()].filter((r) => r.live)
+      const recent = liveAll.filter((r) => r.status === 'working' || Date.now() - (r.lastAt || 0) < 10 * 60_000)
+      const running = recent.length > 0 ? recent : liveAll
+      if (running.length > 0) {
+        const share = drop / running.length
+        for (const record of running) {
+          if (!record.today || record.today.day !== day) record.today = emptyToday(day)
+          record.today.spent = Number(((record.today.spent || 0) + share).toFixed(6))
+        }
+      }
+    }
     ledger.last = amount
     saveState()
   }
@@ -254,6 +272,7 @@ export function apply (ctx, config = {}) {
       cwd: typeof cached?.cwd === 'string' ? cached.cwd : '',
       status: 'idle',
       live: false,
+      unseen: false,
       lastAt: Number(cached?.lastAt) || 0,
       total: Number(cached?.total) || 0,
       readKey: '',
@@ -321,10 +340,13 @@ export function apply (ctx, config = {}) {
     }
     if (type === 'turn/start') {
       record.status = 'working'
+      record.unseen = false
       return
     }
     if (type === 'turn/end') {
+      const wasWorking = record.status === 'working'
       record.status = 'idle'
+      if (wasWorking) record.unseen = true
       if (settings.notifyTurns && event.data?.reason?.kind === 'completed') {
         void notify(`会话结束：${record.title || shortId(id)}`, 'ok')
       }
@@ -394,6 +416,8 @@ export function apply (ctx, config = {}) {
     const events = await readEvents(id)
     if (!events) return false
     const today = emptyToday(nowDay())
+    // Balance-attributed spend is not in the event log; keep it across recounts.
+    const previousSpend = record.today && record.today.day === today.day ? (record.today.spent || 0) : 0
     let total = 0
     let model = record.model
     let lastAt = record.lastAt
@@ -431,6 +455,9 @@ export function apply (ctx, config = {}) {
     record.lastAt = lastAt
     record.title = title
     record.cwd = cwd
+    // A stale log that ends mid-turn must not read as "running" forever.
+    if (status === 'working' && !record.live && Date.now() - lastAt > 60 * 60_000) status = 'idle'
+    today.spent = previousSpend
     record.today = today
     if (!record.live) record.status = status
     remember(record)
@@ -661,6 +688,67 @@ export function apply (ctx, config = {}) {
     return record.live ? '空闲' : '已结束'
   }
 
+  // ── prompts mirrored from the Harness ──────────────────────────────────
+  // A question or an approval shows up on the page while the Harness waits for
+  // the answer; the page cannot answer it, it dismisses itself when the PC does.
+  function sessionLabel (sessionId) {
+    if (!sessionId) return ''
+    return sessions.get(sessionId)?.title || shortId(sessionId)
+  }
+
+  function addPrompt (data) {
+    const key = `${data.kind}:${data.sessionId || ''}:${data.text}`
+    for (const [id, existing] of prompts) {
+      if (existing.key === key) return id
+    }
+    const id = `p${++promptSeq}`
+    prompts.set(id, { ...data, id, key, at: Date.now() })
+    while (prompts.size > 4) {
+      const oldest = [...prompts.values()].sort((a, b) => a.at - b.at)[0]
+      prompts.delete(oldest.id)
+    }
+    return id
+  }
+
+  function questionPrompt (request) {
+    const item = request?.questions?.[0]
+    if (!item) return null
+    const sessionId = request?.agent?.id
+    const options = (item.options || []).map((option) => ({
+      label: String(option?.label || '').slice(0, 80),
+      description: option?.description ? String(option.description).slice(0, 160) : '',
+    })).filter((option) => option.label)
+    return {
+      kind: 'question',
+      sessionId,
+      session: sessionLabel(sessionId),
+      header: item.header ? String(item.header).slice(0, 60) : '需要你选择',
+      text: String(item.question || '').slice(0, 400),
+      detail: item.detail ? String(item.detail).slice(0, 400) : '',
+      options,
+      multiSelect: item.multiSelect === true,
+    }
+  }
+
+  function approvalPrompt (request) {
+    if (!request) return null
+    const display = request.displayReason
+    const text = display
+      ? String(display.zh || display.en || Object.values(display)[0] || '').slice(0, 400)
+      : String(request.reason || `${request.toolName || '工具'} 需要授权`).slice(0, 400)
+    const sessionId = request.agent?.id
+    return {
+      kind: 'approval',
+      sessionId,
+      session: sessionLabel(sessionId),
+      header: '需要授权',
+      text,
+      detail: request.toolName ? `工具：${request.toolName}` : '',
+      options: [{ label: '允许' }, { label: '拒绝' }],
+      multiSelect: false,
+    }
+  }
+
   function topSessions () {
     const list = [...sessions.values()].filter((r) => r.total > 0 || r.title || r.live)
     list.sort((a, b) => {
@@ -733,6 +821,9 @@ export function apply (ctx, config = {}) {
     const ledger = ledgerForToday()
     const spent = todaySpend()
     const list = topSessions()
+    const liveRecords = [...sessions.values()].filter((r) => r.live)
+    const current = liveRecords.find((r) => r.status === 'working') ||
+      liveRecords.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))[0] || null
     return {
       ok: true,
       at: Date.now(),
@@ -744,14 +835,17 @@ export function apply (ctx, config = {}) {
         spendStartedAt: ledger ? ledger.startedAt : null,
         spendSource: ledger ? ledger.source : null,
         spendOpening: ledger ? ledger.opening : null,
+        sessionSpend: current ? Number(((current.today.spent || 0).toFixed(6))) : 0,
+        sessionTitle: current ? (current.title || shortId(current.id)) : '',
         input: today.input,
         cache: today.cache,
         output: today.output,
         tokens: today.tokens,
         sessions: [...sessions.values()].filter((r) => r.today.day === today.day && r.today.tokens > 0).length,
       },
-      counts: { working: workingCount(), live: [...sessions.values()].filter((r) => r.live).length, shown: list.length },
+      counts: { working: workingCount(), live: liveRecords.length, shown: list.length },
       push: { enabled: settings.pushEnabled, error: pushError, at: lastPushAt },
+      prompts: [...prompts.values()].map(({ key, ...prompt }) => prompt),
       sessions: list.map((record) => ({
         id: record.id,
         short: shortId(record.id),
@@ -759,6 +853,7 @@ export function apply (ctx, config = {}) {
         model: record.model,
         workspace: workspaceName(record.cwd),
         status: record.status,
+        unseen: record.unseen === true,
         live: record.live,
         lastAt: record.lastAt,
         tokens: record.total,
@@ -820,6 +915,40 @@ export function apply (ctx, config = {}) {
         await Promise.all([refreshSessions(), refreshBalance()])
         await pushNow(true)
         json(res, 200, snapshot())
+        return
+      }
+      if (url.pathname.startsWith('/api/seen/')) {
+        if (req.method !== 'POST') {
+          json(res, 405, { ok: false, error: 'method not allowed' })
+          return
+        }
+        const id = decodeURIComponent(url.pathname.slice('/api/seen/'.length))
+        const record = sessions.get(id)
+        if (record) {
+          record.unseen = false
+          saveState()
+        }
+        json(res, 200, { ok: true, seen: id })
+        return
+      }
+      if (url.pathname === '/api/prompt/test') {
+        if (!loopback(req.socket?.remoteAddress)) {
+          json(res, 403, { ok: false, error: 'loopback only' })
+          return
+        }
+        const id = addPrompt({
+          kind: 'question',
+          sessionId: '',
+          session: '测试会话',
+          header: '测试弹窗',
+          text: '这是一条测试选项：平板上应该出现同样的弹窗。',
+          detail: '由 /api/prompt/test 生成，两分钟后自动消失。',
+          options: [{ label: '选项 A' }, { label: '选项 B' }, { label: '选项 C' }],
+          multiSelect: false,
+        })
+        const timer = setTimeout(() => prompts.delete(id), 120_000)
+        timer.unref?.()
+        json(res, 200, { ok: true, id })
         return
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -921,6 +1050,26 @@ export function apply (ctx, config = {}) {
     })
     listen('agent/created', () => { void refreshSessions() })
     listen('agent/disposed', () => { void refreshSessions() })
+
+    // Mirror questions and approvals while the Harness waits for the answer.
+    const mirror = (build) => async (request, next) => {
+      const data = build(request)
+      const id = data ? addPrompt(data) : null
+      if (typeof next !== 'function') {
+        if (id) {
+          const timer = setTimeout(() => prompts.delete(id), 5 * 60_000)
+          timer.unref?.()
+        }
+        return undefined
+      }
+      try {
+        return await next()
+      } finally {
+        if (id) prompts.delete(id)
+      }
+    }
+    listen('user-questions/request', mirror(questionPrompt))
+    listen('approval/request', mirror(approvalPrompt))
   }
 
   ctx.effect(() => {

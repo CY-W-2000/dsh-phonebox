@@ -1,8 +1,8 @@
-﻿{
+{
   "name": "dsh-phonebox",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
-  "description": "Read-only DeepSeek Harness dashboard for PhoneBox: session status, token usage and account balance on a tablet.",
+  "description": "Read-only DeepSeek Harness dashboard for PhoneBox: session status, workspaces, token usage, balance and today's spend.",
   "license": "MIT",
   "author": "CY-W-2000",
   "homepage": "https://github.com/CY-W-2000/dsh-phonebox",

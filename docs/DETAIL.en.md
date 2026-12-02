@@ -9,12 +9,18 @@ DeepSeek Harness status on a tablet, without touching the work on the computer.
 - **Today's spend from the balance ledger**: the balance is read when the day
   starts and every observed drop is added up (the way `dsh-whale-widget` books
   costs); a top-up is not negative spend. On the first day the ledger starts at
-  the first balance sample, and the card shows that start time.
+  the first balance sample, and the card shows that start time. A small line next
+  to the big number shows the running session's share of the drops
+  (`本次会话 +¥1.00`, approximate — the balance has no per-session detail).
 - **Today's tokens** from the session event counters (input / cache hit /
   output), for reference only — the spend no longer uses a price table.
 - **Sessions** seen in the last days: title, workspace, model, working / idle /
-  ended, token totals and last activity; the running session comes first, with
-  its card glowing a faint dark orange, refreshed every five seconds.
+  ended, token totals and last activity; the running session comes first with a
+  faint dark-orange pulse, a finished-but-unviewed one pulses dark green until
+  tapped, refreshed every five seconds.
+- **Prompt mirror**: when the Harness waits for a question answer or an
+  approval, the page shows the same options read-only; it disappears once the
+  question is answered on the computer. The page cannot answer it.
 - **PhoneBox push**: the same summary goes to the `dsh` and `dsh-quota` pushed
   values, so native cards and notifications work without the page.
 
@@ -43,7 +49,8 @@ taller fill the rest with session rows (up to `sessionsShown`). `?compact=1` and
 - Only metadata is read: session titles, workspace folder names, model names,
   token counters, times and the balance. Prompts, replies and tool arguments are
   never read, stored or sent.
-- The page is read-only: no approvals, prompts or messages from the tablet.
+- The page is read-only: no approvals, prompts or messages from the tablet; a
+  mirrored prompt closes only when it is answered on the computer.
 - Spend follows the whole account balance (including usage outside DSH) and
   cannot be split per session; without a readable balance the card stays `—`.
 - Static page files are public on the configured port; `/api/state` needs the

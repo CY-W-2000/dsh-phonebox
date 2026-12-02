@@ -29,6 +29,13 @@ const el = {
   empty: $('empty'),
   counts: $('counts'),
   err: $('err'),
+  sessionCost: $('sessionCost'),
+  prompt: $('prompt'),
+  promptKind: $('promptKind'),
+  promptSession: $('promptSession'),
+  promptText: $('promptText'),
+  promptDetail: $('promptDetail'),
+  promptOptions: $('promptOptions'),
 }
 
 function money (n) {
@@ -97,6 +104,8 @@ function render (state) {
 
   const spent = Number.isFinite(today.spent) ? today.spent : null
   el.cost.textContent = money(spent ?? NaN)
+  const sessionSpend = Number(today.sessionSpend) || 0
+  el.sessionCost.textContent = sessionSpend >= 0.005 ? `本次会话 +${money(sessionSpend)}` : ''
   const started = timeOf(today.spendStartedAt)
   if (spent !== null && started) {
     el.costSub.textContent = today.spendSource === 'install'
@@ -117,7 +126,14 @@ function render (state) {
   const list = Array.isArray(state.sessions) ? state.sessions : []
   for (const record of list) {
     const row = document.createElement('div')
-    row.className = 'row' + (record.status === 'working' ? ' running' : '')
+    row.className = 'row' +
+      (record.status === 'working' ? ' running' : '') +
+      (record.unseen && record.status !== 'working' ? ' unseen' : '')
+    row.dataset.id = record.id
+    if (record.unseen) {
+      row.title = '点按标记为已读'
+      row.addEventListener('click', () => { void markSeen(record.id, row) })
+    }
 
     const ring = document.createElement('span')
     ring.className = 'ring ' + (record.status === 'working' ? 'working' : record.live ? 'idle' : 'ended')
@@ -167,7 +183,47 @@ function render (state) {
   el.updated.textContent = new Date(state.at || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })
   el.err.textContent = state.push && state.push.error ? 'PhoneBox 推送失败：' + state.push.error : ''
 
+  renderPrompt(state)
   fitRows()
+}
+
+/* A question or an approval mirrored from the Harness; read-only. */
+function renderPrompt (state) {
+  if (!el.prompt) return
+  const prompt = Array.isArray(state.prompts) && state.prompts.length > 0 ? state.prompts[0] : null
+  if (!prompt) {
+    el.prompt.hidden = true
+    return
+  }
+  el.promptKind.textContent = prompt.kind === 'approval' ? '需要授权' : (prompt.header || '需要你选择')
+  el.promptSession.textContent = prompt.session || ''
+  el.promptText.textContent = prompt.text || ''
+  el.promptDetail.textContent = prompt.detail || ''
+  el.promptOptions.replaceChildren()
+  for (const option of prompt.options || []) {
+    const box = document.createElement('div')
+    box.className = 'prompt-option'
+    const label = document.createElement('div')
+    label.className = 'l'
+    label.textContent = option.label
+    box.append(label)
+    if (option.description) {
+      const detail = document.createElement('div')
+      detail.className = 'd'
+      detail.textContent = option.description
+      box.append(detail)
+    }
+    el.promptOptions.append(box)
+  }
+  el.prompt.hidden = false
+}
+
+async function markSeen (id, row) {
+  row.classList.remove('unseen')
+  try {
+    const query = token ? '?k=' + encodeURIComponent(token) : ''
+    await fetch('/api/seen/' + encodeURIComponent(id) + query, { method: 'POST' })
+  } catch { /* the next poll puts it back if it failed */ }
 }
 
 /* Show as many session rows as the widget's height holds. The compact layout

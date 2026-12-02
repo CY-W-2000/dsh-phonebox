@@ -40,7 +40,10 @@
       </article>
       <article class="card">
         <div class="k">今日花费</div>
-        <div class="v" id="cost">—</div>
+        <div class="vrow">
+          <div class="v" id="cost">—</div>
+          <span class="delta" id="sessionCost"></span>
+        </div>
         <div class="s" id="costSub">—</div>
       </article>
       <article class="card">
@@ -68,6 +71,19 @@
       <span>只读 · dsh-phonebox</span>
       <span class="err" id="err"></span>
     </footer>
+
+    <div class="prompt" id="prompt" hidden>
+      <div class="prompt-card" role="dialog" aria-live="polite">
+        <div class="prompt-head">
+          <span class="prompt-kind" id="promptKind">需要你选择</span>
+          <span class="prompt-session" id="promptSession"></span>
+        </div>
+        <div class="prompt-text" id="promptText"></div>
+        <div class="prompt-detail" id="promptDetail"></div>
+        <div class="prompt-options" id="promptOptions"></div>
+        <div class="prompt-hint">请回到电脑上回答，这里只同步显示</div>
+      </div>
+    </div>
   </main>
   <script src="app.js"></script>
 </body>

@@ -176,6 +176,22 @@ h1 {
   text-overflow: ellipsis;
 }
 
+/* Value plus the current session's share, pushed to the card's right edge. */
+.vrow {
+  display: flex;
+  align-items: baseline;
+  gap: .6vw;
+  min-width: 0;
+}
+.vrow .v { margin-top: 1vh; }
+.vrow .delta {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 1.5vh;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .card .s {
   margin-top: .9vh;
   font-size: 1.6vh;
@@ -265,10 +281,20 @@ h1 {
   0%, 100% { background-color: rgba(124, 45, 18, .12); }
   50% { background-color: rgba(180, 83, 9, .22); }
 }
+/* A session that finished while nobody looked glows dark green until tapped. */
 .row.running {
   animation: rowRunning 2.8s ease-in-out infinite;
   border-color: rgba(245, 158, 11, .12);
 }
+@keyframes rowUnseen {
+  0%, 100% { background-color: rgba(22, 101, 52, .14); }
+  50% { background-color: rgba(34, 197, 94, .24); }
+}
+.row.unseen {
+  animation: rowUnseen 2.8s ease-in-out infinite;
+  border-color: rgba(74, 222, 128, .14);
+}
+.row { cursor: pointer; }
 .row .meta {
   margin-top: .4vh;
   font-size: 1.55vh;
@@ -377,7 +403,59 @@ html.compact .card .v {
   line-height: 1.08;
   letter-spacing: -.03em;
 }
-/* The small line under each value (recharge, price window, token split…). */
+html.compact .vrow { gap: 4px; }
+html.compact .vrow .v { margin-top: 0; }
+html.compact .delta { font-size: 9.5px; }
+
+/* ---------------------------------------------------------------- prompts
+   A question or approval the Harness is waiting on, mirrored read-only. */
+.prompt {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 8, 12, .58);
+}
+.prompt[hidden] { display: none; }
+.prompt-card {
+  width: min(88%, 520px);
+  max-height: 88%;
+  overflow: auto;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(245, 158, 11, .35);
+  background: linear-gradient(180deg, #16222f, #0e1620);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .5);
+}
+.prompt-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.prompt-kind { font-size: 11px; letter-spacing: .08em; color: #f5b942; }
+.prompt-session {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+.prompt-text { margin-top: 8px; font-size: 14px; line-height: 1.45; }
+.prompt-detail { margin-top: 6px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.prompt-options { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.prompt-option {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .03);
+}
+.prompt-option .l { font-size: 13px; }
+.prompt-option .d { margin-top: 2px; font-size: 11px; color: var(--muted); }
+.prompt-hint { margin-top: 10px; font-size: 10.5px; color: #7d8b9a; }
+
 html.compact .card .s {
   display: block;
   margin-top: 0;

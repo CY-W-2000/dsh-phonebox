@@ -20,12 +20,20 @@ small widget, and as native PhoneBox cards.
 - **Sessions**: title, workspace, model, working / idle / ended, token totals
   and last activity; the running one comes first, with its card glowing a faint
   dark orange.
+- **Finished sessions you have not looked at** pulse dark green until you tap
+  their row (or that session starts running again).
+- **The spend card** shows the running session's share of the balance drops it
+  saw next to the big number, as a small `本次会话 +¥1.00`.
+- **Questions and approvals** the Harness is waiting on are mirrored as a
+  read-only popup on the page; answer on the computer and it disappears.
 - **Two layouts that follow the widget size** — a full page and a compact one
   that adapts from two cells high upwards.
 
 | Compact, 4 cells | Compact, 6 cells |
 |---|---|
 | ![](docs/compact-220.png) | ![](docs/compact-330.png) |
+
+![A question mirrored from the Harness](docs/prompt.png)
 
 - **PhoneBox push**: the same summary goes to `POST /api/push/dsh` (session
   list) and `POST /api/push/dsh-quota` (today's spend), so a `Pushed value`
@@ -165,7 +173,8 @@ for the optional turn-end toasts.
   the Harness runs — so usage before that sample is not included; the card shows
   the start time. Without a readable balance the card stays `—`.
 - **Read-only**: the tablet cannot approve tool calls, answer questions or send
-  prompts.
+  prompts; a mirrored question or approval dismisses itself when it is answered
+  on the computer.
 - The session token totals come from the host's own counters; sessions whose
   logs are unavailable show `0 tok`.
 - Inside a PhoneBox widget the page cannot be truly transparent: Android WebView
@@ -193,6 +202,15 @@ for the optional turn-end toasts.
 - `public/` — the page (`index.html`, `style.css`, `app.js`), plain ES modules.
 - `scripts/` — page generation, firewall and adb helpers.
 - `locale/`, `icon.svg`, `docs/DETAIL.md` — plugin-manager metadata and docs.
+
+Page endpoints:
+
+| Endpoint | Meaning |
+|---|---|
+| `GET /api/state` | the snapshot the page renders: `balance`, `today` (incl. `spent`, `sessionSpend`), `sessions` (incl. `workspace`, `unseen`) and `prompts` |
+| `POST /api/seen/<sessionId>` | clears a session's unseen mark (the page does it when you tap a green row) |
+| `POST /api/refresh` | rescan sessions and balance, push to PhoneBox |
+| `POST /api/prompt/test` | loopback only: shows a demo question popup for two minutes (for testing the mirror) |
 
 Check the JavaScript with `node --check index.js public/app.js`. The plugin
 reads its files on every request, so page edits show up on reload; host changes
