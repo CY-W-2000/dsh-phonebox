@@ -358,6 +358,16 @@ export function apply (ctx, config = {}) {
       saveState()
       return
     }
+    if (type === 'tool/result') {
+      // The mirrored prompt for this tool call is answered (or cancelled).
+      const callId = event.data?.message?.source?.callId
+      if (callId) {
+        for (const [promptId, prompt] of prompts) {
+          if (prompt.callId === callId) prompts.delete(promptId)
+        }
+      }
+      return
+    }
     if (type === 'session/start' || type === 'thread/start') record.lastAt = time
   }
 
@@ -697,12 +707,15 @@ export function apply (ctx, config = {}) {
   }
 
   function addPrompt (data) {
-    const key = `${data.kind}:${data.sessionId || ''}:${data.text}`
+    const key = `${data.kind}:${data.sessionId || ''}:${data.callId || data.text}`
     for (const [id, existing] of prompts) {
       if (existing.key === key) return id
     }
     const id = `p${++promptSeq}`
     prompts.set(id, { ...data, id, key, at: Date.now() })
+    // Safety net: never leave a mirrored prompt behind forever.
+    const timer = setTimeout(() => prompts.delete(id), 10 * 60_000)
+    timer.unref?.()
     while (prompts.size > 4) {
       const oldest = [...prompts.values()].sort((a, b) => a.at - b.at)[0]
       prompts.delete(oldest.id)
@@ -721,6 +734,7 @@ export function apply (ctx, config = {}) {
     return {
       kind: 'question',
       sessionId,
+      callId: request?.wait?.callId || '',
       session: sessionLabel(sessionId),
       header: item.header ? String(item.header).slice(0, 60) : '需要你选择',
       text: String(item.question || '').slice(0, 400),
@@ -740,6 +754,7 @@ export function apply (ctx, config = {}) {
     return {
       kind: 'approval',
       sessionId,
+      callId: request?.callId || '',
       session: sessionLabel(sessionId),
       header: '需要授权',
       text,
@@ -1033,8 +1048,8 @@ export function apply (ctx, config = {}) {
   }
 
   function subscribe () {
-    const listen = (event, handler) => {
-      try { disposers.push(ctx.on(event, handler)) } catch { /* not available */ }
+    const listen = (event, handler, prepend = false) => {
+      try { disposers.push(ctx.on(event, handler, prepend)) } catch { /* not available */ }
     }
     listen('session/event', (session, event) => {
       try { onSessionEvent(session, event) } catch (error) {
@@ -1055,21 +1070,23 @@ export function apply (ctx, config = {}) {
     const mirror = (build) => async (request, next) => {
       const data = build(request)
       const id = data ? addPrompt(data) : null
-      if (typeof next !== 'function') {
-        if (id) {
-          const timer = setTimeout(() => prompts.delete(id), 5 * 60_000)
-          timer.unref?.()
-        }
-        return undefined
-      }
+      // With a tool-call id the popup stays until that call returns; without
+      // one it lingers for a couple of polls after the answerer settles.
+      const keepUntilResult = Boolean(data?.callId)
+      if (typeof next !== 'function') return undefined
       try {
         return await next()
       } finally {
-        if (id) prompts.delete(id)
+        if (id && !keepUntilResult) {
+          const timer = setTimeout(() => prompts.delete(id), 6000)
+          timer.unref?.()
+        }
       }
     }
-    listen('user-questions/request', mirror(questionPrompt))
-    listen('approval/request', mirror(approvalPrompt))
+    // Prepend so the popup exists while the later answerer waits for the user;
+    // appended listeners may only run once the answer is already known.
+    listen('user-questions/request', mirror(questionPrompt), true)
+    listen('approval/request', mirror(approvalPrompt), true)
   }
 
   ctx.effect(() => {
