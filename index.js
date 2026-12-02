@@ -240,6 +240,7 @@ export function apply (ctx, config = {}) {
         for (const record of running) {
           if (!record.today || record.today.day !== day) record.today = emptyToday(day)
           record.today.spent = Number(((record.today.spent || 0) + share).toFixed(6))
+          remember(record)
         }
       }
     }
@@ -279,6 +280,9 @@ export function apply (ctx, config = {}) {
       today: emptyToday(nowDay()),
     }
     sessions.set(id, record)
+    if (cached?.spentDay === nowDay() && Number.isFinite(Number(cached?.spent))) {
+      record.today.spent = Number(cached.spent)
+    }
     return record
   }
 
@@ -296,6 +300,8 @@ export function apply (ctx, config = {}) {
       cwd: record.cwd,
       total: record.total,
       lastAt: record.lastAt,
+      spent: record.today.spent || 0,
+      spentDay: record.today.day,
     }
   }
 
