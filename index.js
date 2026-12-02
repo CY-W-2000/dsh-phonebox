@@ -59,6 +59,16 @@ function partsOf (usage) {
   }
 }
 
+/** Last turn boundary in an event list: open turn means running, end means idle. */
+function boundaryStatus (events) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const type = events[i]?.type
+    if (type === 'turn/end') return 'idle'
+    if (type === 'turn/start') return 'working'
+  }
+  return null
+}
+
 function money (n) {
   return Number.isFinite(n) ? '¥' + n.toFixed(2) : '—'
 }
@@ -193,7 +203,6 @@ export function apply (ctx, config = {}) {
   const pendingCalls = new Map()
   let promptSeq = 0
   const files = new Map()
-  const statuses = new Map()
   let startedAt = Date.now()
   let lastPushAt = 0
   let lastPushHash = ''
@@ -502,9 +511,9 @@ export function apply (ctx, config = {}) {
     if (status === 'working' && !record.live && Date.now() - lastAt > 60 * 60_000) status = 'idle'
     today.spent = previousSpend
     record.today = today
-    // The event log is authoritative, including for live sessions: a missed
-    // agent/status update must not leave a finished session glowing.
-    record.status = status
+    // The event log is authoritative only for cold sessions; a live session's
+    // status follows its last turn boundary.
+    record.status = record.live ? (boundaryStatus(events) || record.status) : 'idle'
     remember(record)
     return true
   }
@@ -546,7 +555,12 @@ export function apply (ctx, config = {}) {
       if (query && typeof query.listSessions === 'function') {
         try { records = await query.listSessions() } catch { records = [] }
       }
-      const live = (() => { try { return ctx.sessions?.list?.() ?? [] } catch { return [] } })()
+      let live = []
+      let liveKnown = false
+      try {
+        live = ctx.sessions?.list?.() ?? []
+        liveKnown = true
+      } catch { liveKnown = false }
       const liveIds = new Set(live.map((s) => s?.id).filter(Boolean))
       const cwds = new Map()
       for (const record of records) {
@@ -571,15 +585,11 @@ export function apply (ctx, config = {}) {
         .slice(0, shownCount + 8)
       for (const id of keep) {
         const record = ensure(id)
-        record.live = liveIds.has(id)
         const cwd = cwds.get(id)
         if (cwd) record.cwd = cwd
         const info = files.get(id)
+        if (liveKnown) record.live = liveIds.has(id)
         if (info && info.mtime > record.lastAt) record.lastAt = info.mtime
-        if (record.live) {
-          const status = statuses.get(id)
-          if (status === 'running' || status === 'idle') record.status = status === 'running' ? 'working' : 'idle'
-        }
         if (!record.title) record.title = await readTitle(id)
         const key = info ? `${Math.round(info.mtime)}:${info.size}` : ''
         // Read a session's log when it is live, when it was touched today, or
@@ -854,18 +864,24 @@ export function apply (ctx, config = {}) {
     return [...sessions.values()].filter((r) => r.live && r.status === 'working').length
   }
 
-  /** The turn boundary is authoritative; catches a missed turn/end or status event. */
+  /** Correct a missed turn boundary; never guess from unrelated events. */
   function syncLiveStatus () {
     let live = []
     try { live = ctx.sessions?.list?.() ?? [] } catch { return }
-    const agents = service('agents')
     for (const session of live) {
       const record = sessions.get(session.id)
       if (!record) continue
       record.live = true
       try {
-        const boundary = agents?.turnBoundaryOf?.(session)
-        if (boundary) record.status = boundary.openTurnStartSeq == null ? 'idle' : 'working'
+        const seq = Number(session.seq)
+        if (!Number.isFinite(seq) || seq <= 0) continue
+        let status = null
+        for (let cursor = seq - 1; cursor >= 0 && cursor > seq - 500; cursor--) {
+          const event = session.eventAt(cursor)
+          if (event?.type === 'turn/end') { status = 'idle'; break }
+          if (event?.type === 'turn/start') { status = 'working'; break }
+        }
+        if (status) record.status = status
       } catch { /* keep the last known status */ }
     }
   }
@@ -1201,50 +1217,35 @@ export function apply (ctx, config = {}) {
         ctx.logger?.warn?.(`dsh-phonebox: event failed: ${messageOf(error)}`)
       }
     })
-    listen('agent/status', (payload) => {
-      const id = payload?.agent?.id
-      if (typeof id !== 'string') return
-      statuses.set(id, payload.status)
-      const record = sessions.get(id)
-      if (record) record.status = payload.status === 'running' ? 'working' : 'idle'
-    })
     listen('agent/created', () => { void refreshSessions() })
     listen('agent/disposed', () => { void refreshSessions() })
 
     // Mirror questions and approvals while the Harness waits for the answer.
-    // Both sides may answer: race the phone resolver against the remaining
-    // answerer chain, so whichever answer arrives first closes the request.
+    // The phone gets a short head start only while its page was recently
+    // active; otherwise the question goes straight to the desktop.
     const mirror = (build) => async (request, next) => {
       const data = build(request)
       const id = data ? addPrompt(data) : null
       if (typeof next !== 'function') return undefined
       const prompt = id ? prompts.get(id) : null
-      try {
-        // Give the phone a short head start. If it answers, the desktop
-        // answerer is never invoked, so its question card never appears (and
-        // cannot get stuck); otherwise the question hands over to the desktop.
-        if (prompt && data?.answerable && settings.allowAnswers && Date.now() - lastPageSeen < 60_000) {
-          const phoneAnswer = new Promise((resolve) => { prompt.resolve = resolve })
-          const waitMs = Math.max(0, Number(settings.answerWaitMs) || 8000)
-          const winner = await Promise.race([
-            phoneAnswer.then((answer) => ({ answer })),
-            new Promise((resolve) => {
-              const timer = setTimeout(() => resolve({ timeout: true }), waitMs)
-              timer.unref?.()
-            }),
-          ])
-          if (!winner.timeout) return winner.answer
-          prompt.resolve = null
-          prompt.answerable = false
+      if (prompt && data?.answerable && settings.allowAnswers && Date.now() - lastPageSeen < 60_000) {
+        const phoneAnswer = new Promise((resolve) => { prompt.resolve = resolve })
+        const waitMs = Math.max(0, Number(settings.answerWaitMs) || 15000)
+        const winner = await Promise.race([
+          phoneAnswer.then((answer) => ({ answer })),
+          new Promise((resolve) => {
+            const timer = setTimeout(() => resolve({ timeout: true }), waitMs)
+            timer.unref?.()
+          }),
+        ])
+        if (!winner.timeout) {
+          prompts.delete(id)
+          return winner.answer
         }
-        return await next()
-      } finally {
-        // Give a polling page one last chance to show the resolved state.
-        if (id) {
-          const timer = setTimeout(() => prompts.delete(id), 6000)
-          timer.unref?.()
-        }
+        prompt.resolve = null
+        prompt.answerable = false
       }
+      return await next()
     }
     // Prepend so the popup exists while the later answerer waits for the user;
     // appended listeners may only run once the answer is already known.
