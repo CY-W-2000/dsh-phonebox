@@ -26,8 +26,10 @@ small widget, and as native PhoneBox cards.
 - **The spend card** shows the running session's share of the balance drops it
   saw next to the big number, as a small `本次会话 +¥1.00`.
 - **Questions and approvals** the Harness is waiting on are mirrored as a popup:
-  single-question, single-choice prompts can be answered right on the page;
-  everything else is answered on the computer and the popup closes itself.
+  single-question, single-choice prompts can be answered right on the page when
+  the dashboard was open in the last minute (the phone gets a 15-second head
+  start, then the question goes to the computer); everything else is answered on
+  the computer and the popup closes itself.
 - **Two layouts that follow the widget size** — a full page and a compact one
   that adapts from two cells high upwards.
 
@@ -118,6 +120,7 @@ the profile patch:
 | `DSH_PHONEBOX_QUOTA_KEY` | `dsh-quota` | spend card key |
 | `DSH_PHONEBOX_NOTIFY` | `false` | toast on every finished turn |
 | `DSH_PHONEBOX_ANSWERS` | `true` | allow answering single-choice prompts from the page |
+| `DSH_PHONEBOX_ANSWER_WAIT_MS` | `15000` | how long the phone gets to answer before the question is handed to the desktop (only while the page was active in the last minute) |
 | `DSH_PHONEBOX_SESSIONS` | `16` | sessions kept on the page and in the card |
 | `DSH_PHONEBOX_DAYS` | `7` | how far back sessions are read |
 | `DSH_PHONEBOX_INTERVAL` | `20` | push cadence, seconds |
@@ -130,8 +133,8 @@ The row `config` accepts the same keys as camelCase fields
 ## Layouts
 
 The page picks a layout from its own size: below 330 px of height (or 640 px of
-width) it switches to the compact one — no logo, the run state and the
-read-only note in the top-right pill, 2×2 big-number cards — and keeps adapting
+width) it switches to the compact one — no logo, the run state and the plugin
+name in the top-right pill, 2×2 big-number cards — and keeps adapting
 to the height:
 
 | Height | Shows |

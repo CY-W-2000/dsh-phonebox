@@ -20,8 +20,10 @@ DeepSeek Harness status on a tablet, without touching the work on the computer.
   tapped, refreshed every five seconds.
 - **Prompt mirror**: when the Harness waits for a question answer or an
   approval, the page shows the same options; a single-question, single-choice
-  prompt can be answered right there, and whichever side answers first wins.
-  Multi-select and multi-question prompts stay on the computer.
+  prompt can be answered right there. While the dashboard was open in the last
+  minute the phone gets a 15-second head start; after that the question falls
+  back to the computer and behaves exactly as usual. Multi-select and
+  multi-question prompts stay on the computer.
 - **PhoneBox push**: the same summary goes to the `dsh` and `dsh-quota` pushed
   values, so native cards and notifications work without the page.
 

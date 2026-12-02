@@ -31,6 +31,7 @@ const DEFAULTS = {
   quotaKey: 'dsh-quota',
   notifyTurns: false,
   allowAnswers: true,
+  answerWaitMs: 15000,
   sessionsShown: 16,
   historyDays: 7,
   intervalSec: 20,
@@ -126,6 +127,7 @@ export function apply (ctx, config = {}) {
     quotaKey: ['DSH_PHONEBOX_QUOTA_KEY', String],
     notifyTurns: ['DSH_PHONEBOX_NOTIFY', bool],
     allowAnswers: ['DSH_PHONEBOX_ANSWERS', bool],
+    answerWaitMs: ['DSH_PHONEBOX_ANSWER_WAIT_MS', Number],
     sessionsShown: ['DSH_PHONEBOX_SESSIONS', Number],
     historyDays: ['DSH_PHONEBOX_DAYS', Number],
     intervalSec: ['DSH_PHONEBOX_INTERVAL', Number],
@@ -198,6 +200,7 @@ export function apply (ctx, config = {}) {
   let pushError = null
   let balance = { amount: null, currency: 'CNY', recharge: null, bonus: null, at: 0, error: null }
   let scanBusy = false
+  let lastPageSeen = 0
 
   // ── daily balance ledger ───────────────────────────────────────────────
   // Today's spend is the sum of the drops observed in the account balance
@@ -988,6 +991,7 @@ export function apply (ctx, config = {}) {
         return
       }
       if (url.pathname === '/api/state') {
+        lastPageSeen = Date.now()
         json(res, 200, snapshot())
         return
       }
@@ -1196,15 +1200,26 @@ export function apply (ctx, config = {}) {
       const data = build(request)
       const id = data ? addPrompt(data) : null
       if (typeof next !== 'function') return undefined
-      const nextCall = Promise.resolve().then(() => next())
-      nextCall.catch(() => {})
       const prompt = id ? prompts.get(id) : null
-      const phoneAnswer = new Promise((resolve) => {
-        if (prompt && data?.answerable) prompt.resolve = resolve
-      })
       try {
-        if (!prompt || !data?.answerable) return await nextCall
-        return await Promise.race([phoneAnswer, nextCall])
+        // Give the phone a short head start. If it answers, the desktop
+        // answerer is never invoked, so its question card never appears (and
+        // cannot get stuck); otherwise the question hands over to the desktop.
+        if (prompt && data?.answerable && settings.allowAnswers && Date.now() - lastPageSeen < 60_000) {
+          const phoneAnswer = new Promise((resolve) => { prompt.resolve = resolve })
+          const waitMs = Math.max(0, Number(settings.answerWaitMs) || 8000)
+          const winner = await Promise.race([
+            phoneAnswer.then((answer) => ({ answer })),
+            new Promise((resolve) => {
+              const timer = setTimeout(() => resolve({ timeout: true }), waitMs)
+              timer.unref?.()
+            }),
+          ])
+          if (!winner.timeout) return winner.answer
+          prompt.resolve = null
+          prompt.answerable = false
+        }
+        return await next()
       } finally {
         // Give a polling page one last chance to show the resolved state.
         if (id) {

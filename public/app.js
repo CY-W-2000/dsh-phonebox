@@ -324,5 +324,5 @@ window.addEventListener('resize', () => {
 
 applyMode()
 tick()
-setInterval(tick, 5000)
+setInterval(tick, 2000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick() })
