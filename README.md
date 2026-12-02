@@ -160,10 +160,10 @@ for the optional turn-end toasts.
 
 - **Spend follows the account balance**, not individual sessions: it counts every
   drop the account shows, including usage outside DSH, and a top-up never counts
-  as negative spend. On the first day the ledger starts at the first balance
-  sample (install or first run after an upgrade), so usage before that is not
-  included; the card shows the start time. Without a readable balance the card
-  stays `—`.
+  as negative spend. A day's ledger starts at its first balance sample — at
+  install/upgrade on the first day, and at the first sample after midnight while
+  the Harness runs — so usage before that sample is not included; the card shows
+  the start time. Without a readable balance the card stays `—`.
 - **Read-only**: the tablet cannot approve tool calls, answer questions or send
   prompts.
 - The session token totals come from the host's own counters; sessions whose
