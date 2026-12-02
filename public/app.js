@@ -190,7 +190,9 @@ function render (state) {
 /* A question or an approval mirrored from the Harness; read-only. */
 function renderPrompt (state) {
   if (!el.prompt) return
-  const prompt = Array.isArray(state.prompts) && state.prompts.length > 0 ? state.prompts[0] : null
+  const prompt = Array.isArray(state.prompts) && state.prompts.length > 0
+    ? state.prompts[state.prompts.length - 1]
+    : null
   if (!prompt) {
     el.prompt.hidden = true
     return
