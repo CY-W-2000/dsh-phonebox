@@ -502,7 +502,9 @@ export function apply (ctx, config = {}) {
     if (status === 'working' && !record.live && Date.now() - lastAt > 60 * 60_000) status = 'idle'
     today.spent = previousSpend
     record.today = today
-    if (!record.live) record.status = status
+    // The event log is authoritative, including for live sessions: a missed
+    // agent/status update must not leave a finished session glowing.
+    record.status = status
     remember(record)
     return true
   }
@@ -850,6 +852,22 @@ export function apply (ctx, config = {}) {
 
   function workingCount () {
     return [...sessions.values()].filter((r) => r.live && r.status === 'working').length
+  }
+
+  /** The turn boundary is authoritative; catches a missed turn/end or status event. */
+  function syncLiveStatus () {
+    let live = []
+    try { live = ctx.sessions?.list?.() ?? [] } catch { return }
+    const agents = service('agents')
+    for (const session of live) {
+      const record = sessions.get(session.id)
+      if (!record) continue
+      record.live = true
+      try {
+        const boundary = agents?.turnBoundaryOf?.(session)
+        if (boundary) record.status = boundary.openTurnStartSeq == null ? 'idle' : 'working'
+      } catch { /* keep the last known status */ }
+    }
   }
 
   async function pushNow (force = false) {
@@ -1251,6 +1269,7 @@ export function apply (ctx, config = {}) {
         await refreshBalance()
       })
       every(60_000, () => { void refreshBalance() })
+      every(15_000, () => syncLiveStatus())
       every(30_000, () => saveState())
     })()
     return () => {
