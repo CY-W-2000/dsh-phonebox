@@ -1,0 +1,153 @@
+# dsh-phonebox
+
+中文 · [English](README.md)
+
+把 DeepSeek Harness 的运行状态放到平板上（[PhoneBox](https://github.com/ersinkoc/phonebox)）：
+账户余额、今日花费与 token 用量、以及 Harness 里的会话状态。支持整页面板、小尺寸组件和 PhoneBox 原生卡片。
+
+![面板](docs/dashboard.png)
+
+## 功能
+
+- **账户余额**：读取 DSH 账号（登录态）；没有登录时回退到 `DEEPSEEK_API_KEY` 凭据。
+- **今日花费估算**：按输入 / 缓存命中 / 输出分别计数，用 DeepSeek 官方人民币价目表计价（含峰时/谷时、周末与法定节假日）。
+- **会话列表**：标题、模型、运行中 / 空闲 / 已结束、累计 token、最后活动时间；运行中的排在最前。
+- **两种排版随组件大小自动切换**：完整页面，以及从 2 格高度起自动适配的紧凑组件。
+
+| 紧凑 · 4 格 | 紧凑 · 6 格 |
+|---|---|
+| ![](docs/compact-220.png) | ![](docs/compact-330.png) |
+
+- **推送到 PhoneBox**：同一份摘要写入 `POST /api/push/dsh`（会话列表）与 `POST /api/push/dsh-quota`（今日用量），
+  不打开网页也能用 `Pushed value` 组件看到；可选在每轮结束时发通知。
+- **只读**：不读取、不保存、不发送提示词、回复或工具参数。
+
+## 环境要求
+
+- DeepSeek Harness（桌面版），需要 `sessionQuery` 服务（当前版本自带）；余额需要 `deepseekAccount` 服务，没有则回退到 `DEEPSEEK_API_KEY` 凭据。
+- 同一台电脑上的 [PhoneBox](https://github.com/ersinkoc/phonebox) 代理 0.10.x（Windows / macOS / Linux），平板安装 Android 应用（Android 7+）。
+- 平板与电脑在同一局域网，或使用 USB 调试连接。
+
+## 安装
+
+```sh
+git clone https://github.com/CY-W-2000/dsh-phonebox.git
+```
+
+在 DSH 里作为本地 bundle 安装：**Plugins › Add plugin** 选择该目录，或用 `plugin_manager` 工具、
+`action: install_bundle`、`target` 填绝对路径。插件行 id 为 `phonebox`，随 DSH 启动加载，可像其他插件一样禁用。
+
+插件激活后页面监听 `http://127.0.0.1:8799/`，用 `/api/health` 可以确认。
+
+## 快速开始
+
+1. **先在电脑上打开** <http://127.0.0.1:8799/>（本机回环不需要令牌；局域网访问需要页面令牌，见下）。
+2. **在平板上打开**（同一 Wi-Fi）：
+
+   ```sh
+   node scripts/make-page.mjs            # 会打印带令牌的 URL
+   ```
+
+   令牌保存在 `$DSH_HOME/dsh-phonebox/state.json`。
+3. **添加 PhoneBox 页面**：生成 `phonebox-page.json`，在 PhoneBox 设置 → **Pages → Import** 导入并保存。
+   会得到完整面板页、6×4 的 “DSH 小组件”页，以及用原生卡片的 “DSH 状态”页。
+   想要“只有卡片”的效果，在组件选项里勾上 **No card background**（无卡片背景）。
+4. **改用 USB**：插线并开启 USB 调试，先运行一次 `scripts\adb-reverse.ps1`（每次重新插拔后都要运行），
+   再 `node scripts/make-page.mjs --host 127.0.0.1 --out phonebox-page-usb.json` 并导入该文件。
+   `adb reverse` 会把 8799 转发到电脑，不经过防火墙。
+
+### Windows 防火墙
+
+DSH 自带的防火墙规则只覆盖 **公用网络**，而家里的 Wi-Fi 通常是 **专用网络**，于是平板访问会超时。
+运行一次（会弹 UAC）：
+
+```powershell
+scripts\allow-firewall.ps1
+```
+
+之后从平板浏览器打开 `http://<电脑IP>:8799/api/health` 应返回 JSON（该接口不需要令牌）。macOS / Linux 没有这一步。
+
+## 配置
+
+默认值开箱即用。需要修改时，可以用环境变量（给 DSH 进程），或在 profile 的补丁里给插件行写 `config`：
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `DSH_PHONEBOX_PORT` | `8799` | 页面端口 |
+| `DSH_PHONEBOX_BIND` | `0.0.0.0` | 改成 `127.0.0.1` 只允许本机（配合 USB 转发） |
+| `DSH_PHONEBOX_URL` | `http://127.0.0.1:8765` | PhoneBox 代理地址 |
+| `DSH_PHONEBOX_PUSH` | `true` | 是否推送到 PhoneBox |
+| `DSH_PHONEBOX_PUSH_KEY` | `dsh` | 会话卡片 key |
+| `DSH_PHONEBOX_QUOTA_KEY` | `dsh-quota` | 用量卡片 key |
+| `DSH_PHONEBOX_NOTIFY` | `false` | 每轮结束发通知 |
+| `DSH_PHONEBOX_SESSIONS` | `16` | 页面与卡片保留的会话条数 |
+| `DSH_PHONEBOX_DAYS` | `7` | 回溯多少天的会话 |
+| `DSH_PHONEBOX_INTERVAL` | `20` | 推送间隔（秒） |
+| `DSH_PHONEBOX_REFRESH` | `300` | 会话/余额全量刷新（秒） |
+
+插件行 `config` 接受同样的小驼峰字段：`port`、`bind`、`phoneboxUrl`、`pushEnabled`、`pushKey`、
+`quotaKey`、`notifyTurns`、`sessionsShown`、`historyDays`、`intervalSec`、`refreshSec`。
+
+## 排版
+
+页面按自身大小选择排版：高度低于 330px（或宽度低于 640px）进入紧凑模式——去掉图标，运行状态和“只读”
+收进右上角胶囊，四张卡片改成 2×2 大数字；随后继续按高度变化：
+
+| 高度 | 显示 |
+|---|---|
+| ≤149px（约 2 格） | 四张卡片排成一行，不显示第二行小字，不显示会话 |
+| 150–259px（约 3 格） | 2×2 卡片并显示第二行小字（充值 / 峰谷价 / 入·命中·出 / 活跃会话） |
+| 约 220px（4 格）起 | 会话列表按可用高度显示，能放几行放几行，最多 `sessionsShown` 条 |
+
+URL 带 `?compact=1` 强制紧凑、`?compact=0` 强制完整。正常页面尺寸下使用完整排版。
+
+## PhoneBox 卡片
+
+每次推送写入两个值：
+
+- `dsh` — `{ title, value, sub, items }`，每个会话一条；
+- `dsh-quota` — `{ title, value, sub }`，今日花费。
+
+在 PhoneBox 里加一个 **Pushed value** 组件、key 填上述之一即可；想在每轮结束时收到提醒，再加 **Notifications** 组件并打开 `DSH_PHONEBOX_NOTIFY`。
+
+## 隐私
+
+- 离开电脑的只有元数据：会话标题、模型名、token 计数、时间和账户余额。
+- 提示词、回复、工具参数与输出从不读取、保存或发送。
+- 静态页面文件在配置端口上公开；`/api/state` 与 `/api/refresh` 在非回环请求下需要 48 位页面令牌。
+  令牌保存在 `$DSH_HOME/dsh-phonebox/state.json`（仅属主可读）。
+- 绑定 `0.0.0.0` 会把页面（和令牌）暴露到局域网；设置 `DSH_PHONEBOX_BIND=127.0.0.1` 可只留本机（平板仍可用 USB 转发）。
+
+## 限制
+
+- **花费是估算**，不是账单：只按 token 计数与公开价目表计算，看不到同一账号的其他用量。
+- **只读**：平板上不能审批工具调用、回答问题或发消息。
+- 会话 token 来自宿主计数；日志不可用的会话显示 `0 tok`。
+- PhoneBox 组件里页面无法真正透明：Android WebView 会绘制 iframe 画布，所以页面保留近黑色 `#121212` 背景，
+  与深色壁纸融合；亮色或照片壁纸上会看到组件区域。
+- 超过 `historyDays` 没有活动的会话不再显示；其累计数据仍保存在状态文件中。
+
+## 排错
+
+| 现象 | 处理 |
+|---|---|
+| 平板超时 | 加 Windows 防火墙规则；确认同一网段；用平板浏览器打开 `/api/health` |
+| 页面能开、组件空白 | 非回环地址需要令牌，重新运行 `make-page.mjs` |
+| 组件里一片白 | 页面还是旧样式，切页或重开 PhoneBox 刷新组件 |
+| 余额显示 `—` | 在 DSH 里登录 DeepSeek 账号，或保存 `DEEPSEEK_API_KEY` 凭据 |
+| 没有会话 | 宿主没有 `sessionQuery`，或日志都早于 `DSH_PHONEBOX_DAYS` |
+| 推送卡片为空 | PhoneBox 代理没运行，或 `DSH_PHONEBOX_PUSH=0`；查看 DSH 日志里的 `dsh-phonebox: PhoneBox push failed` |
+
+## 开发
+
+- `index.js` — 宿主插件：HTTP 服务、数据采集、PhoneBox 推送。
+- `public/` — 页面（`index.html`、`style.css`、`app.js`），原生 ES 模块。
+- `scripts/` — 页面生成、防火墙与 adb 辅助脚本。
+- `locale/`、`icon.svg`、`docs/DETAIL.md` — 插件管理器元数据与说明。
+
+用 `node --check index.js public/app.js` 检查语法。页面文件每次请求都会重新读取，刷新即可生效；
+宿主代码改动需要在插件列表里禁用再启用该行。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。

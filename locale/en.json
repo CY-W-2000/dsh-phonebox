@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "PhoneBox dashboard",
+    "description": "Serves a read-only DeepSeek Harness dashboard for a tablet (session status, token usage and account balance) and pushes the same summary into the PhoneBox agent.",
+    "detail": "docs/DETAIL.en.md"
+  }
+}

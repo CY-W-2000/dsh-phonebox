@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DeepSeek Harness</title>
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Inside a PhoneBox widget the page must let the wallpaper through; in a
+    // normal browser tab it keeps its own dark backdrop for contrast.
+    if (window.top !== window.self) document.documentElement.classList.add('embedded')
+  </script>
+</head>
+<body>
+  <main id="app">
+    <header class="top">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">DS</span>
+        <div class="titles">
+          <h1>DeepSeek Harness</h1>
+          <p class="sub" id="sub">连接中…</p>
+        </div>
+      </div>
+      <div class="side">
+        <button class="clock" id="clock" type="button" title="点按刷新">
+          <span class="dot" id="dot"></span>
+          <span class="stateWord" id="stateWord"></span>
+          <span id="updated">—</span>
+          <span class="ro">只读</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="cards">
+      <article class="card">
+        <div class="k">余额</div>
+        <div class="v" id="balance">—</div>
+        <div class="s" id="balanceSub">—</div>
+      </article>
+      <article class="card">
+        <div class="k">今日花费</div>
+        <div class="v" id="cost">—</div>
+        <div class="s" id="costSub">—</div>
+      </article>
+      <article class="card">
+        <div class="k">今日 tokens</div>
+        <div class="v" id="tokens">—</div>
+        <div class="s" id="tokensSub">—</div>
+      </article>
+      <article class="card">
+        <div class="k">运行中</div>
+        <div class="v" id="working">—</div>
+        <div class="s" id="workingSub">—</div>
+      </article>
+    </section>
+
+    <section class="list">
+      <div class="listHead">
+        <h2>会话</h2>
+        <span class="counts" id="counts">—</span>
+      </div>
+      <div class="rows" id="rows"></div>
+      <div class="empty" id="empty" hidden>还没有可显示的会话</div>
+    </section>
+
+    <footer>
+      <span>只读 · dsh-phonebox</span>
+      <span class="err" id="err"></span>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

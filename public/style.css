@@ -1,0 +1,422 @@
+:root {
+  --bg: #0b1016;
+  --bg2: #0e1620;
+  --card: #131d29;
+  --line: #22303f;
+  --text: #e8eef5;
+  --muted: #8a99a8;
+  --teal: #2dd4bf;
+  --amber: #f5b942;
+  --red: #f87171;
+}
+
+/* Dark UA colours only stand alone: inside a widget the dark scheme would paint
+   the iframe's own canvas and hide the wallpaper. */
+html:not(.embedded) { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: radial-gradient(120% 90% at 50% -10%, #16232f 0%, var(--bg) 55%);
+  color: var(--text);
+  font-family: Roboto, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* In a PhoneBox widget: no backdrop at all, so the widget's own card can be
+   turned off (Custom HTML › No card background) and only the cards remain.
+   The dark scheme is kept on purpose: Android WebView paints a light scheme's
+   canvas white, and a transparent page would then show as a white sheet. With
+   the dark scheme the canvas is near-black and blends into a dark wallpaper. */
+html.embedded,
+html.embedded body {
+  background: transparent;
+}
+
+html.embedded {
+  color-scheme: dark;
+}
+
+/* The session panel is a grouping surface, not a card: on the wallpaper the
+   individual session rows are the cards. */
+html.embedded .list {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Session rows sit straight on the wallpaper, so keep them readable. */
+html.embedded .row {
+  background: rgba(16, 24, 33, .88);
+}
+
+
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2.2vh;
+  padding: 2.6vh 3.2vw 2vh;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2vw;
+  flex: 0 0 auto;
+}
+
+.brand { display: flex; align-items: center; gap: 1.6vh; min-width: 0; }
+
+.logo {
+  width: 5.6vh;
+  height: 5.6vh;
+  border-radius: 1.5vh;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 2.3vh;
+  letter-spacing: .04em;
+  color: #06222a;
+  background: linear-gradient(150deg, var(--teal), #38bdf8);
+  flex: 0 0 auto;
+}
+
+.titles { min-width: 0; }
+h1 {
+  margin: 0;
+  font-size: 2.9vh;
+  font-weight: 700;
+  letter-spacing: .01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sub {
+  margin: .5vh 0 0;
+  font-size: 1.8vh;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clock {
+  display: flex;
+  align-items: center;
+  gap: 1vh;
+  padding: 1vh 1.6vh;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: rgba(19, 29, 41, .6);
+  color: var(--muted);
+  font: inherit;
+  font-size: 1.7vh;
+  cursor: pointer;
+}
+
+.side {
+  display: flex;
+  align-items: center;
+  gap: 1.2vw;
+  flex: 0 0 auto;
+}
+
+.stateWord,
+.ro { display: none; }
+
+.dot {
+  width: 1.1vh;
+  height: 1.1vh;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.dot.ok { background: var(--teal); box-shadow: 0 0 0 .4vh rgba(45, 212, 191, .18); }
+.dot.err { background: var(--red); }
+.dot.busy { background: var(--amber); animation: pulse 1.6s ease-in-out infinite; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .35; }
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2vw;
+  flex: 0 0 auto;
+}
+
+.card {
+  background: linear-gradient(180deg, var(--card), var(--bg2));
+  border: 1px solid var(--line);
+  border-radius: 1.8vh;
+  padding: 2.1vh 1.8vw;
+  min-width: 0;
+}
+
+.card .k {
+  font-size: 1.7vh;
+  color: var(--muted);
+  letter-spacing: .08em;
+}
+
+.card .v {
+  margin-top: 1vh;
+  font-size: 4.4vh;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card .s {
+  margin-top: .9vh;
+  font-size: 1.6vh;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 22, 32, .55);
+  border: 1px solid var(--line);
+  border-radius: 1.8vh;
+  padding: 2vh 1.8vw 0;
+}
+
+.listHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2vw;
+  flex: 0 0 auto;
+}
+.listHead h2 {
+  margin: 0;
+  font-size: 2vh;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: #c3d0dd;
+}
+.counts { font-size: 1.6vh; color: var(--muted); }
+
+.rows {
+  margin-top: 1.4vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: .8vh;
+  padding-bottom: 1.6vh;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 2.4vh minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.4vw;
+  padding: 1.5vh 1.4vw;
+  border: 1px solid transparent;
+  border-radius: 1.4vh;
+  background: rgba(19, 29, 41, .55);
+}
+
+.row .line {
+  min-width: 0;
+}
+.row .title {
+  font-size: 2vh;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row .meta {
+  margin-top: .4vh;
+  font-size: 1.55vh;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row .right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.row .tokens {
+  font-size: 1.9vh;
+  font-weight: 600;
+}
+.row .when {
+  margin-top: .3vh;
+  font-size: 1.5vh;
+  color: var(--muted);
+}
+
+.ring {
+  width: 1.5vh;
+  height: 1.5vh;
+  border-radius: 50%;
+  border: .32vh solid var(--muted);
+}
+.ring.working { border-color: var(--amber); box-shadow: 0 0 0 .5vh rgba(245, 185, 66, .14); animation: pulse 1.6s ease-in-out infinite; }
+.ring.idle { border-color: var(--teal); }
+.ring.ended { border-color: #3a4a5a; }
+
+.empty {
+  padding: 3vh 0;
+  text-align: center;
+  color: var(--muted);
+  font-size: 1.8vh;
+}
+
+footer {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  gap: 2vw;
+  font-size: 1.45vh;
+  color: #6d7c8b;
+  padding-top: .4vh;
+}
+.err { color: var(--red); text-align: right; }
+
+@media (orientation: portrait), (max-width: 640px) {
+  #app { padding: 1.8vh 4vw 1.4vh; gap: 1.6vh; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6vw; }
+  .card { padding: 1.6vh 4vw; }
+  .card .v { font-size: 3.4vh; }
+  .card .k, .card .s { font-size: 1.5vh; }
+  h1 { font-size: 2.4vh; }
+  .logo { width: 4.8vh; height: 4.8vh; font-size: 2vh; }
+  .row { padding: 1.2vh 3vw; }
+  .row .title { font-size: 1.9vh; }
+  .clock { display: none; }
+}
+
+/* ---------------------------------------------------------------- compact
+   Small-widget layout, toggled by the "小组件" checkbox or ?compact=1.
+   Sizes are in px on purpose: a small widget must not scale its type down
+   with the viewport the way the full layout does. */
+html.compact #app {
+  padding: 4px 10px 3px;
+  gap: 3px;
+}
+html.compact .top { align-items: center; }
+html.compact .logo { display: none; }
+html.compact h1 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+html.compact .sub { display: none; }
+html.compact .side { gap: 6px; }
+html.compact .clock {
+  display: flex;
+  font-size: 10px;
+  padding: 3px 7px;
+  gap: 5px;
+}
+html.compact .clock .dot { width: 6px; height: 6px; }
+html.compact .stateWord { display: inline; }
+html.compact .ro { display: inline; color: #7d8b9a; }
+html.compact .cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+html.compact .card {
+  padding: 2px 9px;
+  border-radius: 10px;
+}
+html.compact .card .k {
+  font-size: 10px;
+  letter-spacing: .05em;
+}
+html.compact .card .v {
+  margin-top: 0;
+  font-size: clamp(17px, 4.8vw, 25px);
+  line-height: 1.08;
+  letter-spacing: -.03em;
+}
+/* The small line under each value (recharge, price window, token split…). */
+html.compact .card .s {
+  display: block;
+  margin-top: 0;
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.compact .list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+html.compact .listHead { display: none; }
+html.compact .rows {
+  margin-top: 0;
+  padding-bottom: 0;
+  gap: 3px;
+  overflow: hidden;
+}
+html.compact .row {
+  padding: 3px 8px;
+  border-radius: 8px;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 8px;
+}
+html.compact .ring {
+  width: 6px;
+  height: 6px;
+  border-width: 1.5px;
+}
+html.compact .ring.working { box-shadow: none; }
+html.compact .row .title { font-size: 12.5px; }
+html.compact .row .meta {
+  font-size: 10.5px;
+  margin-top: 0;
+}
+html.compact .row .tokens { font-size: 12px; }
+html.compact .row .when { font-size: 9.5px; margin-top: 0; }
+html.compact footer { display: none; }
+
+/* Up to four cells high: one line per session row, so more rows fit. */
+@media (max-height: 259px) {
+  html.compact .row .meta,
+  html.compact .row .when { display: none; }
+}
+
+/* Very narrow widgets: one line per session row. */
+@media (max-width: 429px) {
+  html.compact .row .meta { display: none; }
+}
+
+/* Two cells high (~110 px): one row of four cards, no second line, no list. */
+@media (max-height: 149px) {
+  html.compact #app { padding: 4px 8px 3px; gap: 3px; }
+  html.compact h1 { font-size: 12px; }
+  html.compact .clock { font-size: 9.5px; padding: 1px 5px; }
+  html.compact .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html.compact .card { padding: 3px 8px; }
+  html.compact .card .k { font-size: 9px; }
+  html.compact .card .v { font-size: clamp(15px, 4.4vw, 21px); }
+  html.compact .card .s { display: none; }
+  html.compact .list { display: none; }
+}
+
+

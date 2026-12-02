@@ -1,0 +1,8 @@
+# PhoneBox dashboard bundle patch.
+#
+# One Host row. The tablet dashboard listens on a loopback/LAN port and pushes
+# its summary into the PhoneBox agent's webhook API. Both are configured in the
+# row's `config` (see README.md); defaults work without any configuration.
+- insert:
+    - id: phonebox
+      name: 'dsh-phonebox'

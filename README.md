@@ -1,0 +1,195 @@
+# dsh-phonebox
+
+[中文文档](README.zh-CN.md) · English
+
+A read-only DeepSeek Harness dashboard for a tablet running
+[PhoneBox](https://github.com/ersinkoc/phonebox): account balance, today's spend
+and token usage, and the sessions the Harness knows about — on the wall, in a
+small widget, and as native PhoneBox cards.
+
+![Dashboard](docs/dashboard.png)
+
+## What you get
+
+- **Balance** from the DSH account (falls back to a `DEEPSEEK_API_KEY` credential).
+- **Today's spend estimate** with input / cache-hit / output tokens, priced with
+  DeepSeek's published CNY table (peak and valley windows, weekends and public
+  holidays included).
+- **Sessions**: title, model, working / idle / ended, token totals and last
+  activity; the running one comes first.
+- **Two layouts that follow the widget size** — a full page and a compact one
+  that adapts from two cells high upwards.
+
+| Compact, 4 cells | Compact, 6 cells |
+|---|---|
+| ![](docs/compact-220.png) | ![](docs/compact-330.png) |
+
+- **PhoneBox push**: the same summary goes to `POST /api/push/dsh` (session
+  list) and `POST /api/push/dsh-quota` (today's spend), so a `Pushed value`
+  widget works without the page; optional toasts when a turn ends.
+- **Read-only**: no approvals, prompts, replies or tool arguments ever leave the
+  host.
+
+## Requirements
+
+- DeepSeek Harness (Desktop) with the `sessionQuery` service (the current
+  builds have it) and the `deepseekAccount` service for the balance — without
+  the account, a `DEEPSEEK_API_KEY` credential is used instead.
+- [PhoneBox](https://github.com/ersinkoc/phonebox) agent 0.10.x on the same
+  computer (Windows, macOS or Linux) and the Android app on the tablet
+  (Android 7 or later).
+- The tablet and the computer on the same network, or USB with USB debugging.
+
+## Install
+
+```sh
+git clone https://github.com/CY-W-2000/dsh-phonebox.git
+```
+
+Install it as a local DSH bundle: **Plugins › Add plugin** and pick the folder,
+or through the `plugin_manager` tool with `action: install_bundle` and the
+absolute directory as `target`. The plugin row is `phonebox`; it survives DSH
+restarts and can be disabled like any other row.
+
+The page listens on `http://127.0.0.1:8799/` as soon as the plugin is active.
+Open `/api/health` to check it.
+
+## Quick start
+
+1. **Check the page on the computer** — <http://127.0.0.1:8799/> (loopback needs
+   no token; a LAN request needs the page token, see below).
+2. **Open it on the tablet** (same Wi-Fi):
+
+   ```sh
+   node scripts/make-page.mjs            # prints the URL with the token
+   ```
+
+   The token lives in `$DSH_HOME/dsh-phonebox/state.json`.
+3. **Add the PhoneBox page**: generate and import
+   `phonebox-page.json` through **PhoneBox settings › Pages › Import**, then
+   **Save**. It adds a full dashboard page, a 6×4 `DSH 小组件` page and a
+   `DSH 状态` page with the native cards. Tick the widget's **No card
+   background** option for the "cards only" look.
+4. **USB instead of Wi-Fi**: attach the cable with USB debugging on, run
+   `scripts\adb-reverse.ps1` once (and after every reconnect), then
+   `node scripts/make-page.mjs --host 127.0.0.1 --out phonebox-page-usb.json`
+   and import that file. `adb reverse` tunnels TCP 8799 and bypasses the
+   firewall.
+
+### Windows Firewall
+
+DSH's own firewall rule covers the **Public** profile only, while a home Wi-Fi
+network is usually **Private** — the tablet then times out. Add a narrow rule
+(asks for UAC once):
+
+```powershell
+scripts\allow-firewall.ps1
+```
+
+From the tablet, `http://<pc-ip>:8799/api/health` should answer with JSON (that
+endpoint needs no token). macOS and Linux have no such step.
+
+## Configuration
+
+Defaults are chosen so no configuration is needed. Override them with
+environment variables for the DSH process, or with the bundle row's `config` in
+the profile patch:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DSH_PHONEBOX_PORT` | `8799` | page port |
+| `DSH_PHONEBOX_BIND` | `0.0.0.0` | `127.0.0.1` keeps the page local (USB reverse only) |
+| `DSH_PHONEBOX_URL` | `http://127.0.0.1:8765` | PhoneBox agent address |
+| `DSH_PHONEBOX_PUSH` | `true` | push into PhoneBox |
+| `DSH_PHONEBOX_PUSH_KEY` | `dsh` | session card key |
+| `DSH_PHONEBOX_QUOTA_KEY` | `dsh-quota` | spend card key |
+| `DSH_PHONEBOX_NOTIFY` | `false` | toast on every finished turn |
+| `DSH_PHONEBOX_SESSIONS` | `16` | sessions kept on the page and in the card |
+| `DSH_PHONEBOX_DAYS` | `7` | how far back sessions are read |
+| `DSH_PHONEBOX_INTERVAL` | `20` | push cadence, seconds |
+| `DSH_PHONEBOX_REFRESH` | `300` | full session/balance rescan, seconds |
+
+The row `config` accepts the same keys as camelCase fields
+(`port`, `bind`, `phoneboxUrl`, `pushEnabled`, `pushKey`, `quotaKey`,
+`notifyTurns`, `sessionsShown`, `historyDays`, `intervalSec`, `refreshSec`).
+
+## Layouts
+
+The page picks a layout from its own size: below 330 px of height (or 640 px of
+width) it switches to the compact one — no logo, the run state and the
+read-only note in the top-right pill, 2×2 big-number cards — and keeps adapting
+to the height:
+
+| Height | Shows |
+|---|---|
+| ≤149 px (2 cells) | four cards in one row, no second line, no sessions |
+| 150–259 px (3 cells) | 2×2 cards with the small second line (recharge, price window, token split) |
+| from ~220 px (4 cells) | the session list, with as many rows as fit — up to `sessionsShown` |
+
+`?compact=1` / `?compact=0` in the widget URL forces one layout. The full layout
+is used at normal page sizes.
+
+## PhoneBox cards
+
+The plugin writes two values to the PhoneBox agent on every push:
+
+- `dsh` — `{ title, value, sub, items }` with one item per session;
+- `dsh-quota` — `{ title, value, sub }` with today's spend.
+
+Add a **Pushed value** widget with either key, or use a **Notifications** widget
+for the optional turn-end toasts.
+
+## Privacy
+
+- Only metadata leaves the host: session titles, model names, token counters,
+  timestamps and the account balance.
+- Prompts, replies, tool arguments and tool output are never read, stored or
+  sent.
+- Static page files are public on the configured port; `/api/state` and
+  `/api/refresh` need the 48-character page token when the request does not come
+  from loopback. The page token is stored in `$DSH_HOME/dsh-phonebox/state.json`
+  (owner-only file).
+- Binding `0.0.0.0` puts the page — and the token — on the local network; set
+  `DSH_PHONEBOX_BIND=127.0.0.1` to keep it loopback-only (USB reverse still
+  works on the tablet).
+
+## Limitations
+
+- **Spend is an estimate**, not a bill: it prices token counters with the public
+  CNY table and does not see other usage of the same DeepSeek account.
+- **Read-only**: the tablet cannot approve tool calls, answer questions or send
+  prompts.
+- The session token totals come from the host's own counters; sessions whose
+  logs are unavailable show `0 tok`.
+- Inside a PhoneBox widget the page cannot be truly transparent: Android WebView
+  paints the iframe canvas, so the page keeps a near-black `#121212` backdrop
+  that blends with dark wallpapers. On a bright or photographic wallpaper the
+  widget area is visible.
+- Sessions untouched for `historyDays` are dropped from the page; their totals
+  stay in the state file.
+
+## Troubleshooting
+
+| Symptom | Try |
+|---|---|
+| Tablet times out | Windows Firewall rule (above); same subnet; `/api/health` from the tablet's browser |
+| Page opens but the widget stays empty | The URL needs the page token when the tablet is not loopback-mapped; re-run `make-page.mjs` |
+| White sheet inside the widget | The page was loaded before the current CSS; reload the widget (switch pages or reopen PhoneBox) |
+| Balance shows `—` | Sign in to the DeepSeek account in DSH, or store a `DEEPSEEK_API_KEY` credential |
+| No sessions | The host has no `sessionQuery`, or all logs are older than `DSH_PHONEBOX_DAYS` |
+| Push cards stay empty | PhoneBox agent not running, or `DSH_PHONEBOX_PUSH=0`; check `dsh-phonebox: PhoneBox push failed` in the DSH log |
+
+## Development
+
+- `index.js` — host plugin: web server, collectors, PhoneBox push.
+- `public/` — the page (`index.html`, `style.css`, `app.js`), plain ES modules.
+- `scripts/` — page generation, firewall and adb helpers.
+- `locale/`, `icon.svg`, `docs/DETAIL.md` — plugin-manager metadata and docs.
+
+Check the JavaScript with `node --check index.js public/app.js`. The plugin
+reads its files on every request, so page edits show up on reload; host changes
+need the row to be reloaded (disable/enable in the plugin list).
+
+## License
+
+MIT — see [LICENSE](LICENSE).
