@@ -1244,6 +1244,9 @@ export function apply (ctx, config = {}) {
         }
         prompt.resolve = null
         prompt.answerable = false
+      } else if (prompt && data?.answerable) {
+        // The page is not around; the desktop owns this question.
+        prompt.answerable = false
       }
       return await next()
     }
