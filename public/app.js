@@ -187,7 +187,7 @@ function render (state) {
   fitRows()
 }
 
-/* A question or an approval mirrored from the Harness; read-only. */
+/* A question or an approval mirrored from the Harness. */
 function renderPrompt (state) {
   if (!el.prompt) return
   const prompt = Array.isArray(state.prompts) && state.prompts.length > 0
@@ -197,15 +197,23 @@ function renderPrompt (state) {
     el.prompt.hidden = true
     return
   }
+  // The tablet answer was handed to the desktop card. The modal stays out of
+  // the way while that card settles; a failure brings it back with the reason.
+  if (prompt.state === 'sent' || prompt.state === 'delivered') {
+    el.prompt.hidden = true
+    return
+  }
+  const failed = prompt.state === 'failed'
+  const canAnswer = prompt.answerable && !failed
   el.promptKind.textContent = prompt.kind === 'approval' ? '需要授权' : (prompt.header || '需要你选择')
   el.promptSession.textContent = prompt.session || ''
   el.promptText.textContent = prompt.text || ''
-  el.promptDetail.textContent = prompt.detail || ''
+  el.promptDetail.textContent = failed ? (prompt.error || '请在电脑上回答。') : (prompt.detail || '')
   el.promptOptions.replaceChildren()
   for (const [index, option] of (prompt.options || []).entries()) {
-    const box = prompt.answerable ? document.createElement('button') : document.createElement('div')
+    const box = canAnswer ? document.createElement('button') : document.createElement('div')
     box.className = 'prompt-option'
-    if (prompt.answerable) {
+    if (canAnswer) {
       box.type = 'button'
       box.addEventListener('click', () => { void answerPrompt(prompt.id, index, box) })
     }
@@ -223,11 +231,16 @@ function renderPrompt (state) {
   }
   const hint = el.prompt.querySelector('.prompt-hint')
   if (hint) {
-    hint.textContent = prompt.answerable
-      ? '点按选项直接回答，也可以到电脑上回答'
-      : '请在电脑上回答，这里只同步显示'
+    hint.textContent = failed
+      ? '这个回答没有送达电脑，请到电脑上回答'
+      : canAnswer
+        ? (prompt.remote
+            ? '平板和电脑是同一道题，点任意一边另一边会消失'
+            : '点按选项直接回答，也可以到电脑上回答')
+        : '请在电脑上回答，这里只同步显示'
   }
   el.prompt.hidden = false
+  scheduleFastTick()
 }
 
 async function answerPrompt (promptId, index, button) {
@@ -300,6 +313,17 @@ async function tick () {
   } finally {
     busy = false
   }
+}
+
+// A visible question is settled from the computer too; poll faster while it is
+// on screen so the tablet drops it as soon as the desktop answers.
+let fastTick = 0
+function scheduleFastTick () {
+  if (fastTick) return
+  fastTick = setTimeout(() => {
+    fastTick = 0
+    void tick()
+  }, 600)
 }
 
 $('clock').addEventListener('click', () => {

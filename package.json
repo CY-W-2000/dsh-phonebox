@@ -1,8 +1,8 @@
 {
   "name": "dsh-phonebox",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
-  "description": "Read-only DeepSeek Harness dashboard for PhoneBox: session status, workspaces, token usage, balance and today's spend.",
+  "description": "DeepSeek Harness dashboard for PhoneBox: session status, workspaces, token usage, balance, today's spend and synchronized questions.",
   "license": "MIT",
   "author": "CY-W-2000",
   "homepage": "https://github.com/CY-W-2000/dsh-phonebox",
@@ -22,11 +22,13 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "client.js",
     "cordis.patch.yml",
     "public",
     "scripts",
@@ -43,6 +45,13 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
     }
   }
 }

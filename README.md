@@ -25,11 +25,13 @@ small widget, and as native PhoneBox cards.
   the mark.
 - **The spend card** shows the running session's share of the balance drops it
   saw next to the big number, as a small `本次会话 +¥1.00`.
-- **Questions and approvals** the Harness is waiting on are mirrored as a popup:
-  single-question, single-choice prompts can be answered right on the page when
-  the dashboard was open in the last minute (the phone gets a 15-second head
-  start, then the question goes to the computer); everything else is answered on
-  the computer and the popup closes itself.
+- **Questions and approvals** the Harness is waiting on are mirrored as a popup.
+  For a question, the computer's own card and the tablet popup are two views of
+  one request: with the DSH Web UI half loaded, clicking either side settles the
+  same card and removes the other. Approvals keep the short phone head start
+  (15 seconds, only while the dashboard was open in the last minute); without
+  the Web UI half, questions use that same fallback. Multi-select and
+  multi-question prompts stay on the computer.
 - **Two layouts that follow the widget size** — a full page and a compact one
   that adapts from two cells high upwards.
 
@@ -180,7 +182,10 @@ for the optional turn-end toasts.
   the start time. Without a readable balance the card stays `—`.
 - **Answering is deliberately narrow**: single-question, single-choice
   questions and yes/no approvals can be answered from the page; multi-select or
-  multi-question prompts and everything else stay on the computer.
+  multi-question prompts and everything else stay on the computer. A synchronized
+  question needs the Web UI half in `client.js`, which loads when the DSH window
+  is (re)opened; if you collapse the native card on the computer, the tablet can
+  no longer reach it, so answer that one on the computer.
 - The session token totals come from the host's own counters; sessions whose
   logs are unavailable show `0 tok`.
 - Inside a PhoneBox widget the page cannot be truly transparent: Android WebView
@@ -201,10 +206,13 @@ for the optional turn-end toasts.
 | Spend stays `¥0.00` | The balance has not dropped yet; on the first day the ledger starts at the first sample — usage before it is not counted |
 | No sessions | The host has no `sessionQuery`, or all logs are older than `DSH_PHONEBOX_DAYS` |
 | Push cards stay empty | PhoneBox agent not running, or `DSH_PHONEBOX_PUSH=0`; check `dsh-phonebox: PhoneBox push failed` in the DSH log |
+| Popup does not appear | The page polls every 2 seconds; reload the DSH window after install/update and check `clientSync.live` in `/api/health`; try `POST /api/prompt/test` first |
+| Computer card stays after a tablet click | Reload the DSH window (the Web UI half may not have loaded, so the old 15-second head start is active); if you collapsed the card, answer on the computer |
 
 ## Development
 
 - `index.js` — host plugin: web server, collectors, PhoneBox push.
+- `client.js` — DSH Web UI half: applies a tablet answer to the native question card.
 - `public/` — the page (`index.html`, `style.css`, `app.js`), plain ES modules.
 - `scripts/` — page generation, firewall and adb helpers.
 - `locale/`, `icon.svg`, `docs/DETAIL.md` — plugin-manager metadata and docs.
@@ -213,15 +221,17 @@ Page endpoints:
 
 | Endpoint | Meaning |
 |---|---|
-| `GET /api/state` | the snapshot the page renders: `balance`, `today` (incl. `spent`, `sessionSpend`), `sessions` (incl. `workspace`, `unseen`) and `prompts` |
+| `GET /api/state` | the snapshot the page renders: `balance`, `today` (incl. `spent`, `sessionSpend`), `sessions` (incl. `workspace`, `unseen`), `prompts` and `clientSync` |
 | `POST /api/seen/<sessionId>` | clears a session's unseen mark (the page does it when you tap a green row) |
 | `POST /api/answer/<promptId>?option=<n>` | answers a mirrored prompt from the page (option index) |
 | `POST /api/refresh` | rescan sessions and balance, push to PhoneBox |
 | `POST /api/prompt/test` | loopback only: shows a demo question popup for two minutes (for testing the mirror) |
+| `GET /phonebox-client/wait`, `POST /phonebox-client/ack` | internal to the DSH page half: long-poll tablet answers and report whether the native card accepted them |
 
-Check the JavaScript with `node --check index.js public/app.js`. The plugin
-reads its files on every request, so page edits show up on reload; host changes
-need the row to be reloaded (disable/enable in the plugin list).
+Check the JavaScript with `node --check index.js client.js public/app.js`. The
+plugin reads its files on every request, so page edits show up on reload; host
+changes need the row to be reloaded (disable/enable in the plugin list), and
+`client.js` changes need the DSH window to be reloaded.
 
 ## License
 

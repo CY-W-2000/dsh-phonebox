@@ -211,6 +211,17 @@ export function apply (ctx, config = {}) {
   let scanBusy = false
   let lastPageSeen = 0
 
+  // ── desktop client bridge ──────────────────────────────────────────────
+  // The Web GUI client half long-polls this route. While it is connected a
+  // question stays with the Harness' own answer UI: the desktop card and the
+  // tablet popup both settle the same request, so whichever is clicked first
+  // wins and the other side disappears.
+  let clientSeenAt = 0
+  let clientSeq = 0
+  const clientAnswers = []
+  const clientWaiters = new Set()
+  const CLIENT_BASE = '/phonebox-client'
+
   // ── daily balance ledger ───────────────────────────────────────────────
   // Today's spend is the sum of the drops observed in the account balance
   // since the day started, the way dsh-whale-widget keeps its books: a top-up
@@ -772,8 +783,195 @@ export function apply (ctx, config = {}) {
       pendingToolCall(sessionId, () => true)
   }
 
+  // ── desktop client bridge ──────────────────────────────────────────────
+  // The Web GUI client half (`client.js`) keeps one long-poll open. It holds
+  // no UI of its own: it only applies a tablet answer to the Harness' own
+  // pending question card, so both sides settle through exactly the same
+  // channel and the native card removes itself when the tablet wins.
+  function clientHalfLive () {
+    if (!settings.allowAnswers) return false
+    if (clientSeenAt === 0 || Date.now() - clientSeenAt > 90_000) return false
+    const gateway = service('typertGateway')
+    if (gateway && typeof gateway.hasLiveClient === 'function') {
+      try {
+        if (!gateway.hasLiveClient()) return false
+      } catch { /* treat an unavailable probe as no opinion */ }
+    }
+    return true
+  }
+
+  function finishClientWaiter (waiter, answers) {
+    if (waiter.done) return
+    waiter.done = true
+    clearTimeout(waiter.timer)
+    clientWaiters.delete(waiter)
+    const body = JSON.stringify({ ok: true, seq: clientSeq, answers })
+    try {
+      waiter.res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-length': Buffer.byteLength(body),
+        'access-control-allow-origin': '*',
+      })
+      waiter.res.end(body)
+    } catch { /* the page went away while the response was being written */ }
+  }
+
+  function flushClientWaiters () {
+    for (const waiter of [...clientWaiters]) {
+      const fresh = clientAnswers.filter((item) => item.seq > waiter.after)
+      if (fresh.length === 0) continue
+      finishClientWaiter(waiter, fresh)
+    }
+  }
+
+  function closeClientWaiters () {
+    for (const waiter of [...clientWaiters]) finishClientWaiter(waiter, [])
+    clientAnswers.length = 0
+  }
+
+  function pushClientAnswer (prompt, answers) {
+    const item = {
+      seq: ++clientSeq,
+      promptId: prompt.id,
+      sessionId: prompt.sessionId,
+      questionId: prompt.questionId,
+      answers,
+      at: Date.now(),
+    }
+    clientAnswers.push(item)
+    if (clientAnswers.length > 40) clientAnswers.splice(0, clientAnswers.length - 40)
+    flushClientWaiters()
+    return item.seq
+  }
+
+  function readClientBody (req, limit = 64 * 1024) {
+    return new Promise((resolve, reject) => {
+      let size = 0
+      const chunks = []
+      req.on('data', (chunk) => {
+        size += chunk.length
+        if (size > limit) {
+          reject(new Error('body too large'))
+          req.destroy()
+          return
+        }
+        chunks.push(chunk)
+      })
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+      req.on('error', reject)
+    })
+  }
+
+  async function handleClientRoute (req, res) {
+    const url = new URL(req.url || '/', 'http://localhost')
+    res.setHeader('access-control-allow-origin', '*')
+    res.setHeader('access-control-allow-headers', 'content-type, x-phonebox-token')
+    res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS')
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204)
+      res.end()
+      return
+    }
+    const provided = url.searchParams.get('token') || req.headers['x-phonebox-token']
+    if (typeof provided !== 'string' || provided.length === 0) {
+      json(res, 403, { ok: false, error: 'token required' })
+      return
+    }
+    const a = Buffer.from(provided)
+    const b = Buffer.from(state.token)
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      json(res, 403, { ok: false, error: 'token required' })
+      return
+    }
+    clientSeenAt = Date.now()
+    if (url.pathname === `${CLIENT_BASE}/ping`) {
+      json(res, 200, { ok: true, at: clientSeenAt, live: clientHalfLive() })
+      return
+    }
+    if (url.pathname === `${CLIENT_BASE}/wait` && req.method === 'GET') {
+      let after = Number(url.searchParams.get('after')) || 0
+      // A Host reload starts a new sequence; a page that kept an older, larger
+      // cursor must not wait forever for numbers that will never come back.
+      if (after > clientSeq) after = 0
+      const fresh = clientAnswers.filter((item) => item.seq > after)
+      if (fresh.length > 0) {
+        const body = JSON.stringify({ ok: true, seq: clientSeq, answers: fresh })
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          'content-length': Buffer.byteLength(body),
+          'access-control-allow-origin': '*',
+        })
+        res.end(body)
+        return
+      }
+      if (clientWaiters.size >= 8) {
+        json(res, 429, { ok: false, error: 'too many client waiters' })
+        return
+      }
+      const waiter = { after, res, done: false, timer: 0 }
+      waiter.timer = setTimeout(() => finishClientWaiter(waiter, []), 20_000)
+      waiter.timer.unref?.()
+      clientWaiters.add(waiter)
+      req.on('close', () => {
+        if (waiter.done) return
+        waiter.done = true
+        clearTimeout(waiter.timer)
+        clientWaiters.delete(waiter)
+      })
+      return
+    }
+    if (url.pathname === `${CLIENT_BASE}/ack` && req.method === 'POST') {
+      let payload = {}
+      try { payload = JSON.parse((await readClientBody(req)) || '{}') } catch { payload = {} }
+      const prompt = typeof payload.promptId === 'string' ? prompts.get(payload.promptId) : null
+      if (prompt && prompt.remote) {
+        if (payload.ok === true) {
+          prompt.state = 'delivered'
+          prompt.error = ''
+        } else if (prompt.state !== 'delivered') {
+          prompt.state = 'failed'
+          prompt.error = '电脑端没有找到这个弹窗，请在电脑上回答。'
+        }
+        saveState()
+      }
+      json(res, 200, { ok: true })
+      return
+    }
+    json(res, 404, { ok: false, error: 'not found' })
+  }
+
+  function attachClientBridge (webCtx) {
+    const web = webCtx.webServer
+    if (!web) return
+    try {
+      webCtx.effect(
+        () => web.register({ kind: 'prefix', path: CLIENT_BASE, handler: handleClientRoute }),
+        'dsh-phonebox: desktop client bridge',
+      )
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-phonebox: cannot expose the desktop client bridge: ${messageOf(error)}`)
+      return
+    }
+    webCtx.effect(() => webCtx.on('webserver/index-inject', (table) => {
+      let origin = ''
+      try { origin = web.getOrigin() } catch { /* the listener is not bound yet */ }
+      table.push({
+        kind: 'global',
+        name: '__DSH_PHONEBOX__',
+        value: { base: CLIENT_BASE, token: state.token, origin },
+      })
+    }), 'dsh-phonebox: desktop client config')
+    ctx.logger?.info?.('dsh-phonebox: desktop client bridge ready')
+  }
+
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (webCtx) => { attachClientBridge(webCtx) })
+  }
+
   function addPrompt (data) {
-    const key = `${data.kind}:${data.sessionId || ''}:${data.callId || data.text}`
+    const key = `${data.kind}:${data.sessionId || ''}:${data.callId || data.questionId || data.text}`
     for (const [id, existing] of prompts) {
       if (existing.key === key) return id
     }
@@ -807,6 +1005,9 @@ export function apply (ctx, config = {}) {
       multiSelect: item.multiSelect === true,
       answerable: request.questions.length === 1 &&
         item.multiSelect !== true && options.length > 0,
+      remote: false,
+      state: 'open',
+      error: '',
       session: sessionLabel(sessionId),
       header: item.header ? String(item.header).slice(0, 60) : '需要你选择',
       text: String(item.question || '').slice(0, 400),
@@ -827,6 +1028,9 @@ export function apply (ctx, config = {}) {
       sessionId,
       callId: request?.callId || '',
       answerable: true,
+      remote: false,
+      state: 'open',
+      error: '',
       session: sessionLabel(sessionId),
       header: '需要授权',
       text,
@@ -954,6 +1158,7 @@ export function apply (ctx, config = {}) {
       },
       counts: { working: workingCount(), live: liveRecords.length, shown: list.length },
       push: { enabled: settings.pushEnabled, error: pushError, at: lastPushAt },
+      clientSync: { live: clientHalfLive(), seenAt: clientSeenAt, queued: clientAnswers.length },
       prompts: [...prompts.values()].map(({ key, ...prompt }) => prompt),
       sessions: list.map((record) => ({
         id: record.id,
@@ -1009,6 +1214,7 @@ export function apply (ctx, config = {}) {
           phonebox: settings.phoneboxUrl,
           tokenRequired: !loopback(req.socket?.remoteAddress),
           push: pushError,
+          clientSync: { live: clientHalfLive(), seenAt: clientSeenAt },
         })
         return
       }
@@ -1065,14 +1271,35 @@ export function apply (ctx, config = {}) {
           json(res, 404, { ok: false, error: 'prompt is gone' })
           return
         }
-        if (!prompt.answerable || !prompt.callId || !prompt.sessionId || !prompt.questionId) {
+        if (!prompt.answerable || !prompt.sessionId || !prompt.questionId) {
           json(res, 409, { ok: false, error: 'please answer this one on the computer' })
+          return
+        }
+        if (prompt.state === 'sent' || prompt.state === 'delivered') {
+          json(res, 409, { ok: false, error: 'the answer was already sent' })
           return
         }
         const index = Number(url.searchParams.get('option'))
         const option = Array.isArray(prompt.options) ? prompt.options[index] : null
         if (!option) {
           json(res, 400, { ok: false, error: 'unknown option' })
+          return
+        }
+        // Synchronized mode: the Harness' own desktop card owns the request.
+        // Hand the answer to the client half, which applies it to that card;
+        // the page waits for its acknowledgement before claiming success.
+        if (prompt.remote) {
+          prompt.state = 'sent'
+          prompt.error = ''
+          pushClientAnswer(prompt, [{ id: prompt.questionId, selected: [option.label] }])
+          const timer = setTimeout(() => {
+            if (prompt.state === 'sent') {
+              prompt.state = 'failed'
+              prompt.error = '电脑端没有响应，请在电脑上回答。'
+            }
+          }, 6000)
+          timer.unref?.()
+          json(res, 200, { ok: true, mode: 'sync' })
           return
         }
         // The waiting answerer (legacy question mode) exposes a resolver for
@@ -1221,13 +1448,23 @@ export function apply (ctx, config = {}) {
     listen('agent/disposed', () => { void refreshSessions() })
 
     // Mirror questions and approvals while the Harness waits for the answer.
-    // The phone gets a short head start only while its page was recently
-    // active; otherwise the question goes straight to the desktop.
-    const mirror = (build) => async (request, next) => {
+    //
+    // With the desktop client half connected, a question is not claimed here:
+    // the native desktop card renders it and the tablet popup mirrors it. A
+    // tablet click reaches the client half, which answers that same native
+    // card, so the two sides are one request rather than two competing ones.
+    // Without the client half, the phone keeps its old short head start and
+    // the Harness hands the request to the desktop afterwards.
+    const mirror = (build, syncable) => async (request, next) => {
       const data = build(request)
       const id = data ? addPrompt(data) : null
       if (typeof next !== 'function') return undefined
       const prompt = id ? prompts.get(id) : null
+      if (prompt && syncable && data?.answerable && clientHalfLive()) {
+        prompt.remote = true
+        prompt.state = 'open'
+        return await next()
+      }
       if (prompt && data?.answerable && settings.allowAnswers && Date.now() - lastPageSeen < 60_000) {
         const phoneAnswer = new Promise((resolve) => { prompt.resolve = resolve })
         const waitMs = Math.max(0, Number(settings.answerWaitMs) || 15000)
@@ -1252,8 +1489,8 @@ export function apply (ctx, config = {}) {
     }
     // Prepend so the popup exists while the later answerer waits for the user;
     // appended listeners may only run once the answer is already known.
-    listen('user-questions/request', mirror(questionPrompt), true)
-    listen('approval/request', mirror(approvalPrompt), true)
+    listen('user-questions/request', mirror(questionPrompt, true), true)
+    listen('approval/request', mirror(approvalPrompt, false), true)
   }
 
   ctx.effect(() => {
@@ -1278,6 +1515,7 @@ export function apply (ctx, config = {}) {
     })()
     return () => {
       disposed = true
+      closeClientWaiters()
       for (const timer of timers) clearInterval(timer)
       for (const dispose of disposers) {
         try { dispose() } catch { /* ignore */ }
