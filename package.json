@@ -32,6 +32,8 @@
     "cordis.patch.yml",
     "public",
     "scripts",
+    "assets",
+    "screenshots.json",
     "locale/*.json",
     "docs",
     "icon.svg",
