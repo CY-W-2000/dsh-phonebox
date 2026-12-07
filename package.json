@@ -1,6 +1,6 @@
 {
   "name": "dsh-phonebox",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "DeepSeek Harness dashboard for PhoneBox: session status, workspaces, token usage, balance, today's spend and synchronized questions.",
   "license": "MIT",
