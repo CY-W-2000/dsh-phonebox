@@ -9,17 +9,15 @@
 
 ## 功能
 
-- **账户余额**：读取 DSH 账号（登录态）；没有登录时回退到 `DEEPSEEK_API_KEY` 凭据。
-- **今日花费按余额记账**：插件在当天开始时记下账户余额，之后把观察到的每次余额下降累加起来（记账方式参考 `dsh-whale-widget`），
-  所以数字跟着账户走，而不是按 token 价目表推算。安装/升级的第一天从第一次读到余额时开始记，卡片上会标出起始时刻。
-- **会话列表**：标题、工作区、模型、运行中 / 空闲 / 已结束、累计 token、最后活动时间；运行中的排在最前，
-  卡片背景以暗橙色缓慢闪烁；已结束但还没看过的会话以暗绿色闪烁，点一下该行（或它重新开始运行）即视为已读。
-- **今日花费卡片**：大字右侧用小字显示正在运行的会话分到的余额差（`本次会话 +¥1.00`），不能精确归属时只是近似值。
-- **弹窗同步**：Harness 里的选项/授权等待时，页面弹出同样的内容。加载了 DSH 页面半插件后，
-  问题在电脑原生卡片和平板弹窗上是**同一个请求**：点任意一边都会结算同一张卡片，另一边随即消失。
-  授权仍保留平板优先 15 秒（仅当最近一分钟打开过面板）；页面半插件未加载时，问题也回退到这套逻辑。
-  多选/多题仍在电脑上回答。
-- **两种排版随组件大小自动切换**：完整页面，以及从 2 格高度起自动适配的紧凑组件。
+- **账户余额**：显示 DSH 登录账号的余额，未登录时回退到 `DEEPSEEK_API_KEY`。
+- **今日花费**：按当天观察到的余额下降累计，第一天从首次读数开始并标出起点。
+- **会话列表**：显示标题、工作区、模型、运行状态、累计 token 和最后活动时间。
+- **运行与未读**：运行中的会话置顶并暗橙闪烁，结束未查看的暗绿闪烁，点一下即已读。
+- **本次会话花费**：在今日花费旁显示当前会话分到的余额差（近似值）。
+- **弹窗同步**：Harness 等待选项或授权时平板同步显示，可直接点选，点任意一边另一边会消失。
+- **自适应排版**：按组件大小在完整页面和紧凑布局之间切换。
+- **PhoneBox 推送**：同一份摘要推送到 Pushed value，可选在每轮结束时通知。
+- **只发必要内容**：只同步会话元数据和待回答问题，不读取或保存模型对话、回复与工具输出。
 
 | 紧凑 · 4 格 | 紧凑 · 6 格 |
 |---|---|
@@ -27,54 +25,24 @@
 
 ![从 Harness 同步的选项弹窗](docs/prompt.png)
 
-- **推送到 PhoneBox**：同一份摘要写入 `POST /api/push/dsh`（会话列表）与 `POST /api/push/dsh-quota`（今日用量），
-  不打开网页也能用 `Pushed value` 组件看到；可选在每轮结束时发通知。
-- **只发元数据**：提示词、回复、工具参数不离开电脑；在平板上回答时只把选中的选项文字发回去。
+## 环境
 
-## 环境要求
+DSH 桌面版，以及同一台电脑上的 [PhoneBox](https://github.com/ersinkoc/phonebox) 代理 0.10.x 和平板 Android 应用。
 
-- DeepSeek Harness（桌面版），需要 `sessionQuery` 服务（当前版本自带）；余额需要 `deepseekAccount` 服务，没有则回退到 `DEEPSEEK_API_KEY` 凭据。
-- 同一台电脑上的 [PhoneBox](https://github.com/ersinkoc/phonebox) 代理 0.10.x（Windows / macOS / Linux），平板安装 Android 应用（Android 7+）。
-- 平板与电脑在同一局域网，或使用 USB 调试连接。
+## 安装与开始
 
-## 安装
+1. 在 DSH 的 **Plugins › 插件市场** 安装并启用 **dsh-phonebox**。
+2. 在电脑上打开 <http://127.0.0.1:8799/>，确认能看到余额和会话。
+3. 在插件目录运行 `node scripts/make-page.mjs` 生成带令牌的 `phonebox-page.json`。
+4. 在 PhoneBox 设置 → **Pages → Import** 导入它，然后在平板上打开 “DeepSeek Harness” 页面。
 
-```sh
-git clone https://github.com/CY-W-2000/dsh-phonebox.git
-```
+想要“只有卡片”的效果，在组件选项里勾选 **No card background**（无卡片背景）。
 
-在 DSH 里作为本地 bundle 安装：**Plugins › Add plugin** 选择该目录，或用 `plugin_manager` 工具、
-`action: install_bundle`、`target` 填绝对路径。插件行 id 为 `phonebox`，随 DSH 启动加载，可像其他插件一样禁用。
+## 连接
 
-插件激活后页面监听 `http://127.0.0.1:8799/`，用 `/api/health` 可以确认。
-
-## 快速开始
-
-1. **先在电脑上打开** <http://127.0.0.1:8799/>（本机回环不需要令牌；局域网访问需要页面令牌，见下）。
-2. **在平板上打开**（同一 Wi-Fi）：
-
-   ```sh
-   node scripts/make-page.mjs            # 会打印带令牌的 URL
-   ```
-
-   令牌保存在 `$DSH_HOME/dsh-phonebox/state.json`。
-3. **添加 PhoneBox 页面**：生成 `phonebox-page.json`，在 PhoneBox 设置 → **Pages → Import** 导入并保存。
-   会得到完整面板页、6×4 的 “DSH 小组件”页，以及用原生卡片的 “DSH 状态”页。
-   想要“只有卡片”的效果，在组件选项里勾上 **No card background**（无卡片背景）。
-4. **改用 USB**：插线并开启 USB 调试，先运行一次 `scripts\adb-reverse.ps1`（每次重新插拔后都要运行），
-   再 `node scripts/make-page.mjs --host 127.0.0.1 --out phonebox-page-usb.json` 并导入该文件。
-   `adb reverse` 会把 8799 转发到电脑，不经过防火墙。
-
-### Windows 防火墙
-
-DSH 自带的防火墙规则只覆盖 **公用网络**，而家里的 Wi-Fi 通常是 **专用网络**，于是平板访问会超时。
-运行一次（会弹 UAC）：
-
-```powershell
-scripts\allow-firewall.ps1
-```
-
-之后从平板浏览器打开 `http://<电脑IP>:8799/api/health` 应返回 JSON（该接口不需要令牌）。macOS / Linux 没有这一步。
+- **Wi-Fi**：平板与电脑在同一局域网，用 `http://<电脑IP>:8799/?k=<token>`（令牌在 `$DSH_HOME/dsh-phonebox/state.json`），或 `make-page.mjs` 打印的地址。
+- **USB**：开启 USB 调试，运行 `scripts\adb-reverse.ps1`，再用 `node scripts/make-page.mjs --host 127.0.0.1 --out phonebox-page-usb.json` 导入该文件。
+- **Windows 防火墙**：Wi-Fi 访问超时时运行一次 `scripts\allow-firewall.ps1`（会弹 UAC）。
 
 ## 配置
 
@@ -90,7 +58,7 @@ scripts\allow-firewall.ps1
 | `DSH_PHONEBOX_QUOTA_KEY` | `dsh-quota` | 用量卡片 key |
 | `DSH_PHONEBOX_NOTIFY` | `false` | 每轮结束发通知 |
 | `DSH_PHONEBOX_ANSWERS` | `true` | 允许在平板上回答单选题/授权 |
-| `DSH_PHONEBOX_ANSWER_WAIT_MS` | `15000` | 平板优先作答时间；仅当最近一分钟打开过页面，超时才交给电脑 |
+| `DSH_PHONEBOX_ANSWER_WAIT_MS` | `15000` | 页面半插件未加载时的平板优先作答时间（毫秒） |
 | `DSH_PHONEBOX_SESSIONS` | `16` | 页面与卡片保留的会话条数 |
 | `DSH_PHONEBOX_DAYS` | `7` | 回溯多少天的会话 |
 | `DSH_PHONEBOX_INTERVAL` | `20` | 推送间隔（秒） |
@@ -123,20 +91,16 @@ URL 带 `?compact=1` 强制紧凑、`?compact=0` 强制完整。正常页面尺�
 
 ## 隐私
 
-- 离开电脑的只有元数据：会话标题、工作区文件夹名、模型名、token 计数、时间和账户余额。
-- 提示词、回复、工具参数与输出从不读取、保存或发送。
+- 离开电脑的只有会话元数据（标题、工作区、模型、token 计数、时间、余额）和待回答的问题/选项。
+- 模型对话、回复和工具输出不被读取、保存或发送。
 - 静态页面文件在配置端口上公开；`/api/state` 与 `/api/refresh` 在非回环请求下需要 48 位页面令牌。
   令牌保存在 `$DSH_HOME/dsh-phonebox/state.json`（仅属主可读）。
 - 绑定 `0.0.0.0` 会把页面（和令牌）暴露到局域网；设置 `DSH_PHONEBOX_BIND=127.0.0.1` 可只留本机（平板仍可用 USB 转发）。
 
 ## 限制
 
-- **花费跟余额走**，不按会话拆分：账户的每次下降都会计入（包括 DSH 之外的用量），充值不会被当成负花费。
-  每天的账单从当天第一次读到余额时开始（第一天是安装/升级后首次运行；之后 DSH 一直运行时约为 0 点后第一分钟），
-  之前的用量不计入，卡片上会显示起点；读不到余额时显示 `—`。
-- **作答范围有意收窄**：单选题和“允许/拒绝”类授权可以在平板上回答；多选、多题以及其他交互仍在电脑上完成。
-  同步问题依赖 `client.js` 页面半插件，它随 DSH 窗口打开/刷新而加载；如果在电脑上把原生卡片手动收起了，
-  平板就找不到它，这种情况请在电脑上回答。
+- **花费跟余额走**，包含 DSH 之外的用量；无法按会话精确拆分，读不到余额时显示 `—`。第一天的账单从首次读到余额时开始，之前的用量不计入。
+- **作答范围有意收窄**：平板只支持单选题和“允许/拒绝”类授权；多选、多题仍在电脑上，在电脑上收起卡片后也请在电脑上回答。
 - 会话 token 来自宿主计数；日志不可用的会话显示 `0 tok`。
 - PhoneBox 组件里页面无法真正透明：Android WebView 会绘制 iframe 画布，所以页面保留近黑色 `#121212` 背景，
   与深色壁纸融合；亮色或照片壁纸上会看到组件区域。

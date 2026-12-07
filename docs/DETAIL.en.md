@@ -7,11 +7,11 @@ DeepSeek Harness status on a tablet, without touching the work on the computer.
 - **Account balance** from the DSH account (`deepseekAccount.getBalance`), with a
   `DEEPSEEK_API_KEY` fallback that calls the official balance endpoint.
 - **Today's spend from the balance ledger**: the balance is read when the day
-  starts and every observed drop is added up (the way `dsh-whale-widget` books
-  costs); a top-up is not negative spend. On the first day the ledger starts at
-  the first balance sample, and the card shows that start time. A small line next
-  to the big number shows the running session's share of the drops
-  (`本次会话 +¥1.00`, approximate — the balance has no per-session detail).
+  starts and every observed drop is added up; a top-up is not negative spend. On
+  the first day the ledger starts at the first balance sample, and the card shows
+  that start time. A small line next to the big number shows the running
+  session's share of the drops (`本次会话 +¥1.00`, approximate — the balance has
+  no per-session detail).
 - **Today's tokens** from the session event counters (input / cache hit /
   output), for reference only — the spend no longer uses a price table.
 - **Sessions** seen in the last days: title, workspace, model, working / idle /
@@ -19,14 +19,9 @@ DeepSeek Harness status on a tablet, without touching the work on the computer.
   faint dark-orange pulse, a finished-but-unviewed one pulses dark green until
   tapped, polled every two seconds.
 - **Prompt mirror**: when the Harness waits for a question answer or an
-  approval, the page shows the same options. With the DSH Web UI half
-  (`client.js`) loaded, a question is one request seen twice: the native
-  computer card and the tablet popup both settle that card, the tablet answer is
-  applied through `pending.answer()`, and whichever side is clicked first makes
-  the other disappear. Approvals keep the 15-second phone head start; without
-  the Web UI half questions use that fallback too. Multi-select and
-  multi-question prompts stay on the computer; a card you collapsed on the
-  computer cannot be reached from the tablet.
+  approval, the page shows the same options; single-choice questions can be
+  answered on either side, and clicking one side clears the other. Multi-select
+  and multi-question prompts stay on the computer.
 - **PhoneBox push**: the same summary goes to the `dsh` and `dsh-quota` pushed
   values, so native cards and notifications work without the page.
 
@@ -52,10 +47,10 @@ taller fill the rest with session rows (up to `sessionsShown`). `?compact=1` and
 
 ## Privacy and limits
 
-- Only metadata is read: session titles, workspace folder names, model names,
-  token counters, times and the balance. Prompts, replies and tool arguments are
-  never read, stored or sent.
-- The page is not fully read-only: questions and approvals can be answered from
+- Only event metadata and pending questions are read: session titles, workspace
+  folder names, model names, token counters, times and the balance; model
+  conversations, replies and tool output are not read, stored or sent.
+- The page is more than a viewer: questions and approvals can be answered from
   it; everything else stays on the computer. Synchronized questions use the DSH
   Web UI half `client.js`, which loads with the DSH window, so reload that window
   once after installing or updating the plugin.

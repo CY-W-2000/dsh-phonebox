@@ -11,29 +11,15 @@ small widget, and as native PhoneBox cards.
 
 ## What you get
 
-- **Balance** from the DSH account (falls back to a `DEEPSEEK_API_KEY` credential).
-- **Today's spend from the balance ledger**: the plugin records the account
-  balance at the start of the day and adds every drop it observes — the way
-  `dsh-whale-widget` books costs — so the number follows the account instead of
-  a token price table. On the first day the ledger starts at the first balance
-  sample (install or first run after an upgrade) and the card says so.
-- **Sessions**: title, workspace, model, working / idle / ended, token totals
-  and last activity; the running one comes first, its status ring lit steadily,
-  with the card glowing a faint dark orange.
-- **Finished sessions you have not looked at** pulse dark green for up to ten
-  minutes; tapping the row, replying to that session, or it running again clears
-  the mark.
-- **The spend card** shows the running session's share of the balance drops it
-  saw next to the big number, as a small `本次会话 +¥1.00`.
-- **Questions and approvals** the Harness is waiting on are mirrored as a popup.
-  For a question, the computer's own card and the tablet popup are two views of
-  one request: with the DSH Web UI half loaded, clicking either side settles the
-  same card and removes the other. Approvals keep the short phone head start
-  (15 seconds, only while the dashboard was open in the last minute); without
-  the Web UI half, questions use that same fallback. Multi-select and
-  multi-question prompts stay on the computer.
-- **Two layouts that follow the widget size** — a full page and a compact one
-  that adapts from two cells high upwards.
+- **Balance** from the signed-in DSH account, with a `DEEPSEEK_API_KEY` fallback.
+- **Today's spend** from the balance drops seen since the day started, starting at the first sample on day one.
+- **Sessions** with title, workspace, model, status, token totals and last activity.
+- **Running and unread states**: the running session is pinned and pulses dark orange; a finished, unviewed one pulses dark green until tapped.
+- **Session spend**: the running session's approximate share of the balance drops, shown next to today's spend.
+- **Question mirror**: the tablet shows the same options or approval and can answer them; clicking either side clears the other.
+- **Size-adaptive layouts** for a full page and a compact widget.
+- **PhoneBox push**: the same summary as `Pushed value` cards, with optional turn-end notifications.
+- **Only what is needed**: session metadata and pending questions are mirrored; model conversations, replies and tool output are not read or stored.
 
 | Compact, 4 cells | Compact, 6 cells |
 |---|---|
@@ -41,70 +27,24 @@ small widget, and as native PhoneBox cards.
 
 ![A question mirrored from the Harness](docs/prompt.png)
 
-- **PhoneBox push**: the same summary goes to `POST /api/push/dsh` (session
-  list) and `POST /api/push/dsh-quota` (today's spend), so a `Pushed value`
-  widget works without the page; optional toasts when a turn ends.
-- **Metadata only**: prompts, replies and tool arguments never leave the host;
-  answering a mirrored prompt sends back just the chosen option label.
-
 ## Requirements
 
-- DeepSeek Harness (Desktop) with the `sessionQuery` service (the current
-  builds have it) and the `deepseekAccount` service for the balance — without
-  the account, a `DEEPSEEK_API_KEY` credential is used instead.
-- [PhoneBox](https://github.com/ersinkoc/phonebox) agent 0.10.x on the same
-  computer (Windows, macOS or Linux) and the Android app on the tablet
-  (Android 7 or later).
-- The tablet and the computer on the same network, or USB with USB debugging.
+DeepSeek Harness Desktop, and the [PhoneBox](https://github.com/ersinkoc/phonebox) agent 0.10.x on the same computer plus the Android app on the tablet.
 
-## Install
+## Install and start
 
-```sh
-git clone https://github.com/CY-W-2000/dsh-phonebox.git
-```
+1. Install **dsh-phonebox** from the DSH **Plugins › Plugin Market** and enable it.
+2. Open <http://127.0.0.1:8799/> on the computer and check the balance and sessions.
+3. In the plugin directory, run `node scripts/make-page.mjs` to generate `phonebox-page.json` with the page token.
+4. Import it through PhoneBox **Pages › Import**, then open the `DeepSeek Harness` page on the tablet.
 
-Install it as a local DSH bundle: **Plugins › Add plugin** and pick the folder,
-or through the `plugin_manager` tool with `action: install_bundle` and the
-absolute directory as `target`. The plugin row is `phonebox`; it survives DSH
-restarts and can be disabled like any other row.
+Tick **No card background** in the widget options for the "cards only" look.
 
-The page listens on `http://127.0.0.1:8799/` as soon as the plugin is active.
-Open `/api/health` to check it.
+## Connecting
 
-## Quick start
-
-1. **Check the page on the computer** — <http://127.0.0.1:8799/> (loopback needs
-   no token; a LAN request needs the page token, see below).
-2. **Open it on the tablet** (same Wi-Fi):
-
-   ```sh
-   node scripts/make-page.mjs            # prints the URL with the token
-   ```
-
-   The token lives in `$DSH_HOME/dsh-phonebox/state.json`.
-3. **Add the PhoneBox page**: generate and import
-   `phonebox-page.json` through **PhoneBox settings › Pages › Import**, then
-   **Save**. It adds a full dashboard page, a 6×4 `DSH 小组件` page and a
-   `DSH 状态` page with the native cards. Tick the widget's **No card
-   background** option for the "cards only" look.
-4. **USB instead of Wi-Fi**: attach the cable with USB debugging on, run
-   `scripts\adb-reverse.ps1` once (and after every reconnect), then
-   `node scripts/make-page.mjs --host 127.0.0.1 --out phonebox-page-usb.json`
-   and import that file. `adb reverse` tunnels TCP 8799 and bypasses the
-   firewall.
-
-### Windows Firewall
-
-DSH's own firewall rule covers the **Public** profile only, while a home Wi-Fi
-network is usually **Private** — the tablet then times out. Add a narrow rule
-(asks for UAC once):
-
-```powershell
-scripts\allow-firewall.ps1
-```
-
-From the tablet, `http://<pc-ip>:8799/api/health` should answer with JSON (that
-endpoint needs no token). macOS and Linux have no such step.
+- **Wi-Fi**: same network; open `http://<pc-ip>:8799/?k=<token>` (token in `$DSH_HOME/dsh-phonebox/state.json`) or the URL printed by `make-page.mjs`.
+- **USB**: enable USB debugging, run `scripts\adb-reverse.ps1`, then `node scripts/make-page.mjs --host 127.0.0.1 --out phonebox-page-usb.json` and import that file.
+- **Windows Firewall**: if Wi-Fi requests time out, run `scripts\allow-firewall.ps1` once (UAC).
 
 ## Configuration
 
@@ -122,7 +62,7 @@ the profile patch:
 | `DSH_PHONEBOX_QUOTA_KEY` | `dsh-quota` | spend card key |
 | `DSH_PHONEBOX_NOTIFY` | `false` | toast on every finished turn |
 | `DSH_PHONEBOX_ANSWERS` | `true` | allow answering single-choice prompts from the page |
-| `DSH_PHONEBOX_ANSWER_WAIT_MS` | `15000` | how long the phone gets to answer before the question is handed to the desktop (only while the page was active in the last minute) |
+| `DSH_PHONEBOX_ANSWER_WAIT_MS` | `15000` | phone head start when the Web UI half is not loaded, ms |
 | `DSH_PHONEBOX_SESSIONS` | `16` | sessions kept on the page and in the card |
 | `DSH_PHONEBOX_DAYS` | `7` | how far back sessions are read |
 | `DSH_PHONEBOX_INTERVAL` | `20` | push cadence, seconds |
@@ -160,10 +100,8 @@ for the optional turn-end toasts.
 
 ## Privacy
 
-- Only metadata leaves the host: session titles, workspace folder names, model
-  names, token counters, timestamps and the account balance.
-- Prompts, replies, tool arguments and tool output are never read, stored or
-  sent.
+- Only session metadata (titles, workspace folder names, model names, token counters, timestamps, balance) and the pending question/options leave the host.
+- Model conversations, replies and tool output are not read, stored or sent.
 - Static page files are public on the configured port; `/api/state` and
   `/api/refresh` need the 48-character page token when the request does not come
   from loopback. The page token is stored in `$DSH_HOME/dsh-phonebox/state.json`
@@ -174,18 +112,8 @@ for the optional turn-end toasts.
 
 ## Limitations
 
-- **Spend follows the account balance**, not individual sessions: it counts every
-  drop the account shows, including usage outside DSH, and a top-up never counts
-  as negative spend. A day's ledger starts at its first balance sample — at
-  install/upgrade on the first day, and at the first sample after midnight while
-  the Harness runs — so usage before that sample is not included; the card shows
-  the start time. Without a readable balance the card stays `—`.
-- **Answering is deliberately narrow**: single-question, single-choice
-  questions and yes/no approvals can be answered from the page; multi-select or
-  multi-question prompts and everything else stay on the computer. A synchronized
-  question needs the Web UI half in `client.js`, which loads when the DSH window
-  is (re)opened; if you collapse the native card on the computer, the tablet can
-  no longer reach it, so answer that one on the computer.
+- **Spend follows the account balance**, including usage outside DSH; it cannot be split per session, and the card shows `—` when the balance is unreadable. A day's ledger starts at its first balance sample, so earlier usage is not included.
+- **Answering is deliberately narrow**: the page only handles single-choice questions and yes/no approvals; multi-select, multi-question and a card collapsed on the computer stay on the computer.
 - The session token totals come from the host's own counters; sessions whose
   logs are unavailable show `0 tok`.
 - Inside a PhoneBox widget the page cannot be truly transparent: Android WebView
